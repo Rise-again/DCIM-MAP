@@ -1,0 +1,63 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    container_name: liujimap-backend
+    environment:
+      PORT: ${BACKEND_PORT:-8080}
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-liujimap}
+      DB_USER: ${POSTGRES_USER:-liujimap}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-liujimap_dev_password}
+      JWT_SECRET: ${JWT_SECRET:-local-dev-change-me-liujimap-auth-secret}
+      SMS_CODE_MINUTES: ${SMS_CODE_MINUTES:-5}
+      SMS_COOLDOWN_SECONDS: ${SMS_COOLDOWN_SECONDS:-60}
+      ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-120}
+      REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-7}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: ${MINIO_BUCKET:-liujimap-dev}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: liujimap-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-liujimap}
+      POSTGRES_USER: ${POSTGRES_USER:-liujimap}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-liujimap_dev_password}
+      TZ: Asia/Shanghai
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-liujimap} -d ${POSTGRES_DB:-liujimap}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    container_name: liujimap-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-liujimap}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-liujimap_minio_password}
+      TZ: Asia/Shanghai
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  minio_data:

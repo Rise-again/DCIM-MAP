@@ -1,0 +1,133 @@
+package com.mapphotoapp.backend
+
+import io.ktor.http.HttpStatusCode
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.time.Instant
+import java.util.Base64
+import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+data class IssuedTokens(
+    val accessToken: String,
+    val accessTokenExpiresInSeconds: Long,
+    val refreshToken: String,
+    val refreshTokenExpiresInSeconds: Long
+)
+
+data class AccessTokenClaims(
+    val userId: UUID,
+    val sessionId: UUID,
+    val expiresAtEpochSeconds: Long
+)
+
+@Serializable
+private data class JwtHeader(
+    val alg: String = "HS256",
+    val typ: String = "JWT"
+)
+
+@Serializable
+private data class JwtPayload(
+    val sub: String,
+    val sid: String,
+    val iat: Long,
+    val exp: Long,
+    val typ: String = "access"
+)
+
+object Security {
+    private val random = SecureRandom()
+    private val urlEncoder = Base64.getUrlEncoder().withoutPadding()
+    private val urlDecoder = Base64.getUrlDecoder()
+
+    fun generateSmsCode(): String {
+        return random.nextInt(1_000_000).toString().padStart(6, '0')
+    }
+
+    fun generateRefreshToken(): String {
+        val bytes = ByteArray(32)
+        random.nextBytes(bytes)
+        return urlEncoder.encodeToString(bytes)
+    }
+
+    fun hashValue(value: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(StandardCharsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    fun hashSmsCode(phone: String, purpose: String, code: String, secret: String): String {
+        return hashValue("$phone:$purpose:$code:$secret")
+    }
+
+    fun issueAccessToken(userId: UUID, sessionId: UUID, config: AuthConfig): Pair<String, Long> {
+        val now = Instant.now().epochSecond
+        val expiresAt = now + config.accessTokenMinutes * 60
+        val header = encodeJson(JwtHeader())
+        val payload = encodeJson(
+            JwtPayload(
+                sub = userId.toString(),
+                sid = sessionId.toString(),
+                iat = now,
+                exp = expiresAt
+            )
+        )
+        val unsigned = "$header.$payload"
+        val signature = sign(unsigned, config.jwtSecret)
+        return "$unsigned.$signature" to (expiresAt - now)
+    }
+
+    fun verifyAccessToken(token: String, config: AuthConfig): AccessTokenClaims {
+        val parts = token.split(".")
+        if (parts.size != 3) {
+            throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "登录状态无效，请重新登录")
+        }
+
+        val unsigned = "${parts[0]}.${parts[1]}"
+        val expectedSignature = sign(unsigned, config.jwtSecret)
+        if (!MessageDigest.isEqual(expectedSignature.toByteArray(), parts[2].toByteArray())) {
+            throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "登录状态无效，请重新登录")
+        }
+
+        val payload = try {
+            jsonCodec.decodeFromString<JwtPayload>(
+                String(urlDecoder.decode(parts[1]), StandardCharsets.UTF_8)
+            )
+        } catch (_: Throwable) {
+            throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "登录状态无效，请重新登录")
+        }
+
+        if (payload.typ != "access") {
+            throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "登录状态无效，请重新登录")
+        }
+        if (payload.exp <= Instant.now().epochSecond) {
+            throw ApiException(HttpStatusCode.Unauthorized, "AUTH_TOKEN_EXPIRED", "登录已过期，请刷新登录状态")
+        }
+
+        return AccessTokenClaims(
+            userId = UUID.fromString(payload.sub),
+            sessionId = UUID.fromString(payload.sid),
+            expiresAtEpochSeconds = payload.exp
+        )
+    }
+
+    private fun encodeJson(value: JwtHeader): String {
+        return urlEncoder.encodeToString(jsonCodec.encodeToString(value).toByteArray(StandardCharsets.UTF_8))
+    }
+
+    private fun encodeJson(value: JwtPayload): String {
+        return urlEncoder.encodeToString(jsonCodec.encodeToString(value).toByteArray(StandardCharsets.UTF_8))
+    }
+
+    private fun sign(value: String, secret: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(secret.toByteArray(StandardCharsets.UTF_8), "HmacSHA256"))
+        return urlEncoder.encodeToString(mac.doFinal(value.toByteArray(StandardCharsets.UTF_8)))
+    }
+}

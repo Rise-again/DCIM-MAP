@@ -1,0 +1,15 @@
+.gradle/
+/build/
+/app/build/
+/backend/build/
+/local.properties
+/.env
+docs/rendered_plan*/
+docs/~$*.docx
+/.idea/caches/
+/.idea/libraries/
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+*.iml

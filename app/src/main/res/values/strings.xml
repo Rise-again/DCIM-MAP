@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">留迹</string>
+    <string name="amap_api_key">6992b37fa56aa60f546b48df61241fff</string>
+    <string name="backend_base_url">http://127.0.0.1:8080</string>
+</resources>
