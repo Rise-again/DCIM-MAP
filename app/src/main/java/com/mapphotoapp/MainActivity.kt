@@ -12,9 +12,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +39,7 @@ import com.mapphotoapp.auth.UserSessionStore
 import com.amap.api.maps.MapsInitializer
 import com.mapphotoapp.ui.MapPhotoApp
 import com.mapphotoapp.ui.MainViewModel
+import com.mapphotoapp.ui.PhotoImportPrompt
 import com.mapphotoapp.ui.auth.LoginScreen
 import com.mapphotoapp.ui.theme.MapPhotoTheme
 import kotlinx.coroutines.delay
@@ -111,9 +115,12 @@ class MainActivity : ComponentActivity() {
                         val coroutineScope = rememberCoroutineScope()
                         var isAuthChecked by remember { mutableStateOf(false) }
                         var isLoggedIn by remember { mutableStateOf(false) }
+                        var currentUserId by remember { mutableStateOf<String?>(null) }
 
                         LaunchedEffect(Unit) {
                             isLoggedIn = phoneAuthStore.validateStoredSession()
+                            currentUserId = if (isLoggedIn) userSessionStore.getUserId() else null
+                            isLoggedIn = currentUserId != null
                             isAuthChecked = true
                         }
 
@@ -124,13 +131,13 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                             )
-                        } else if (isLoggedIn) {
+                        } else if (isLoggedIn && currentUserId != null) {
                             val viewModel: MainViewModel = viewModel()
                             val photos by viewModel.photos.collectAsStateWithLifecycle()
 
-                            LaunchedEffect(allGranted) {
+                            LaunchedEffect(currentUserId) {
+                                viewModel.activateUser(currentUserId!!)
                                 viewModel.startLocationUpdates()
-                                viewModel.startMediaSync()
                             }
 
                             MapPhotoApp(
@@ -147,20 +154,37 @@ class MainActivity : ComponentActivity() {
                                 onDismissPhoto = viewModel::clearSelection,
                                 onRefreshLocation = viewModel::refreshLocation,
                                 onClearError = viewModel::clearError,
-                                onLogout = {
+                                onLogout = { clearLocalData ->
                                     coroutineScope.launch {
+                                        val userIdToClear = currentUserId
+                                        viewModel.clearUserData()
+                                        if (clearLocalData && userIdToClear != null) {
+                                            viewModel.deleteLocalDataForUser(userIdToClear)
+                                        }
                                         phoneAuthStore.logout()
+                                        currentUserId = null
                                         isLoggedIn = false
                                     }
                                 }
                             )
+
+                            viewModel.photoImportPrompt?.let { prompt ->
+                                PhotoImportPromptDialog(
+                                    prompt = prompt,
+                                    onConfirm = {
+                                        viewModel.confirmPhotoImport(assignUnownedPhotos = true)
+                                    },
+                                    onSkip = viewModel::skipPhotoImportPrompt
+                                )
+                            }
                         } else {
                             LoginScreen(
                                 onSendVerificationCode = phoneAuthStore::sendVerificationCode,
                                 onPhoneLogin = { phone, code ->
                                     val result = phoneAuthStore.loginOrRegister(phone, code)
                                     if (result.success) {
-                                        isLoggedIn = true
+                                        currentUserId = userSessionStore.getUserId()
+                                        isLoggedIn = currentUserId != null
                                     }
                                     result
                                 },
@@ -168,7 +192,8 @@ class MainActivity : ComponentActivity() {
                                 onSocialPhoneBound = { socialSession, phone, code ->
                                     val result = phoneAuthStore.bindSocialPhone(socialSession, phone, code)
                                     if (result.success) {
-                                        isLoggedIn = true
+                                        currentUserId = userSessionStore.getUserId()
+                                        isLoggedIn = currentUserId != null
                                     }
                                     result
                                 }
@@ -186,4 +211,45 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+@Composable
+private fun PhotoImportPromptDialog(
+    prompt: PhotoImportPrompt,
+    onConfirm: () -> Unit,
+    onSkip: () -> Unit
+) {
+    val title = when (prompt) {
+        is PhotoImportPrompt.LegacyUnowned -> "确认历史照片归属"
+        PhotoImportPrompt.FirstImport -> "导入本机照片"
+    }
+    val message = when (prompt) {
+        is PhotoImportPrompt.LegacyUnowned -> {
+            "检测到本地有 ${prompt.count} 张未归属的历史照片。是否将它们归属到当前账号？"
+        }
+        PhotoImportPrompt.FirstImport -> {
+            "是否将这台手机的系统相册照片导入当前账号？未确认前不会自动同步整机相册。"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onSkip,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    when (prompt) {
+                        is PhotoImportPrompt.LegacyUnowned -> "归属并同步"
+                        PhotoImportPrompt.FirstImport -> "允许导入"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onSkip) {
+                Text("暂不处理")
+            }
+        }
+    )
 }

@@ -54,9 +54,11 @@ import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -129,7 +131,7 @@ fun MapPhotoApp(
     onDismissPhoto: () -> Unit,
     onRefreshLocation: () -> Unit,
     onClearError: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: (clearLocalData: Boolean) -> Unit
 ) {
     val navController = rememberNavController()
 
@@ -814,10 +816,11 @@ private fun VerticalRule() {
 @Composable
 private fun SettingsScreen(
     onBack: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: (clearLocalData: Boolean) -> Unit
 ) {
     var language by remember { mutableStateOf("简体中文") }
     var showLanguageSheet by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
     val languages = listOf("简体中文", "繁體中文", "English", "日本語", "한국어")
 
     Box(
@@ -871,13 +874,43 @@ private fun SettingsScreen(
 
                 SettingsSectionTitle("账号操作")
                 SettingsCard {
-                    SettingsRow(Icons.Outlined.SwapHoriz, "切换账号", "", onClick = onLogout)
+                    SettingsRow(Icons.Outlined.SwapHoriz, "切换账号", "", onClick = { showLogoutDialog = true })
                     HorizontalDivider(color = Color(0xFFF3F4F6), modifier = Modifier.padding(start = 52.dp))
-                    SettingsRow(Icons.AutoMirrored.Outlined.ExitToApp, "退出登录", "", onClick = onLogout)
+                    SettingsRow(Icons.AutoMirrored.Outlined.ExitToApp, "退出登录", "", onClick = { showLogoutDialog = true })
                     HorizontalDivider(color = Color(0xFFF3F4F6), modifier = Modifier.padding(start = 52.dp))
                     SettingsRow(Icons.Outlined.DeleteOutline, "注销账号", "", textColor = Color(0xFFDC2626))
                 }
             }
+        }
+
+        if (showLogoutDialog) {
+            AlertDialog(
+                onDismissRequest = { showLogoutDialog = false },
+                title = { Text("退出登录") },
+                text = {
+                    Text("你可以只退出账号并保留本机缓存，也可以同时清除当前账号在本机的照片记录和缓存。清除操作只影响当前账号。")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showLogoutDialog = false
+                            onLogout(true)
+                        }
+                    ) {
+                        Text("清除本机数据并退出", color = Color(0xFFDC2626))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showLogoutDialog = false
+                            onLogout(false)
+                        }
+                    ) {
+                        Text("保留缓存退出")
+                    }
+                }
+            )
         }
 
         if (showLanguageSheet) {

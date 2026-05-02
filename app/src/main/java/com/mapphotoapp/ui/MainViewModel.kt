@@ -14,30 +14,53 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mapphotoapp.data.AppDatabase
 import com.mapphotoapp.data.PhotoEntity
+import com.mapphotoapp.data.PhotoImportConsentStore
 import com.mapphotoapp.data.PhotoRepository
 import com.mapphotoapp.location.LocationTracker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+sealed class PhotoImportPrompt {
+    data class LegacyUnowned(val count: Int) : PhotoImportPrompt()
+    data object FirstImport : PhotoImportPrompt()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PhotoRepository(AppDatabase.getInstance(application).photoDao())
+    private val importConsentStore = PhotoImportConsentStore(application)
     private val locationTracker = LocationTracker(application)
+    private val activeUserId = MutableStateFlow<String?>(null)
     private var mediaObserver: ContentObserver? = null
+    private var mediaObserverOwnerUserId: String? = null
     private var mediaSyncJob: Job? = null
     private var observerDebounceJob: Job? = null
     private var locationUpdatesJob: Job? = null
 
-    val photos: StateFlow<List<PhotoEntity>> = repository.observePhotos().stateIn(
+    val photos: StateFlow<List<PhotoEntity>> = activeUserId.flatMapLatest { ownerUserId ->
+        if (ownerUserId == null) {
+            flowOf(emptyList())
+        } else {
+            repository.observePhotos(ownerUserId)
+        }
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
     )
+
+    var photoImportPrompt: PhotoImportPrompt? by mutableStateOf(null)
+        private set
 
     var selectedPhoto: PhotoEntity? by mutableStateOf(null)
         private set
@@ -56,6 +79,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     var errorMessage: String? by mutableStateOf(null)
         private set
+
+    fun activateUser(ownerUserId: String) {
+        if (activeUserId.value == ownerUserId) return
+
+        clearAccountRuntimeState()
+        activeUserId.value = ownerUserId
+
+        viewModelScope.launch {
+            val unownedCount = withContext(Dispatchers.IO) {
+                repository.countUnownedPhotos()
+            }
+            photoImportPrompt = when {
+                unownedCount > 0 -> PhotoImportPrompt.LegacyUnowned(unownedCount)
+                !importConsentStore.hasImportConsent(ownerUserId) -> PhotoImportPrompt.FirstImport
+                else -> null
+            }
+
+            if (photoImportPrompt == null) {
+                startMediaSync()
+            }
+        }
+    }
+
+    fun clearUserData() {
+        clearAccountRuntimeState()
+        activeUserId.value = null
+    }
+
+    suspend fun deleteLocalDataForUser(ownerUserId: String) {
+        withContext(Dispatchers.IO) {
+            repository.deleteLocalPhotos(ownerUserId)
+            importConsentStore.clearImportConsent(ownerUserId)
+        }
+    }
+
+    fun confirmPhotoImport(assignUnownedPhotos: Boolean) {
+        val ownerUserId = activeUserId.value ?: return
+        val prompt = photoImportPrompt ?: return
+
+        viewModelScope.launch {
+            if (prompt is PhotoImportPrompt.LegacyUnowned && assignUnownedPhotos) {
+                withContext(Dispatchers.IO) {
+                    repository.claimUnownedPhotos(ownerUserId)
+                }
+            }
+            importConsentStore.markImportConsented(ownerUserId)
+            photoImportPrompt = null
+            startMediaSync()
+        }
+    }
+
+    fun skipPhotoImportPrompt() {
+        photoImportPrompt = null
+    }
 
     fun startLocationUpdates() {
         if (locationUpdatesJob?.isActive == true) return
@@ -91,14 +168,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startMediaSync() {
+        val ownerUserId = activeUserId.value ?: return
+        if (!importConsentStore.hasImportConsent(ownerUserId)) return
+
         requestMediaSync(immediate = true)
-        if (mediaObserver != null) return
+        if (mediaObserver != null && mediaObserverOwnerUserId == ownerUserId) return
+
+        unregisterMediaObserver()
 
         mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean, uri: Uri?) {
                 requestMediaSync(immediate = false)
             }
         }
+        mediaObserverOwnerUserId = ownerUserId
 
         getApplication<Application>().contentResolver.registerContentObserver(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -112,17 +195,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun requestMediaSync(immediate: Boolean) {
+        val ownerUserId = activeUserId.value ?: return
+        if (!importConsentStore.hasImportConsent(ownerUserId)) return
+
         observerDebounceJob?.cancel()
         observerDebounceJob = viewModelScope.launch {
             if (!immediate) delay(1_200L)
-            runMediaSync()
+            runMediaSync(ownerUserId)
         }
     }
 
-    private suspend fun runMediaSync() {
+    private suspend fun runMediaSync(ownerUserId: String) {
+        if (activeUserId.value != ownerUserId) return
         if (mediaSyncJob?.isActive == true) return
 
         mediaSyncJob = viewModelScope.launch {
+            if (activeUserId.value != ownerUserId) return@launch
             val fallbackLocation = currentLocation
                 ?.takeIf {
                     LocationTracker.isLocationFresh(
@@ -137,8 +225,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     repository.syncSystemPhotos(
+                        ownerUserId = ownerUserId,
                         context = getApplication(),
-                        fallbackLocation = fallbackLocation
+                        fallbackLocation = fallbackLocation,
+                        isUserStillActive = { activeUserId.value == ownerUserId }
                     )
                 }
             }
@@ -152,6 +242,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveCapturedPhoto(uri: Uri) {
         viewModelScope.launch {
+            val ownerUserId = activeUserId.value
+            if (ownerUserId == null) {
+                errorMessage = "Please log in before saving photos."
+                return@launch
+            }
+
             isSaving = true
             val location = currentLocation
                 ?.takeIf {
@@ -168,7 +264,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             repository.addPhoto(
+                ownerUserId = ownerUserId,
                 PhotoEntity(
+                    ownerUserId = ownerUserId,
                     uri = uri.toString(),
                     latitude = location.latitude,
                     longitude = location.longitude,
@@ -199,14 +297,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         errorMessage = null
     }
 
-    override fun onCleared() {
-        locationUpdatesJob?.cancel()
+    private fun clearAccountRuntimeState() {
         observerDebounceJob?.cancel()
         mediaSyncJob?.cancel()
+        unregisterMediaObserver()
+        clearSelection()
+        photoImportPrompt = null
+        errorMessage = null
+        isSaving = false
+    }
+
+    private fun unregisterMediaObserver() {
         mediaObserver?.let {
             getApplication<Application>().contentResolver.unregisterContentObserver(it)
         }
         mediaObserver = null
+        mediaObserverOwnerUserId = null
+    }
+
+    override fun onCleared() {
+        locationUpdatesJob?.cancel()
+        clearAccountRuntimeState()
         super.onCleared()
     }
 }

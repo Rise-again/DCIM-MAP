@@ -32,6 +32,18 @@ class UserSessionStore(context: Context) {
         return preferences.getString(KEY_REFRESH_TOKEN, null)
     }
 
+    fun getUserId(): String? {
+        return preferences.getString(KEY_USER_ID, null)
+    }
+
+    fun getPhone(): String? {
+        return preferences.getString(KEY_PHONE, null)
+    }
+
+    fun getNickname(): String? {
+        return preferences.getString(KEY_NICKNAME, null)
+    }
+
     fun getAccessTokenExpiresAtMillis(): Long {
         return preferences.getLong(KEY_ACCESS_EXPIRES_AT, 0L)
     }
