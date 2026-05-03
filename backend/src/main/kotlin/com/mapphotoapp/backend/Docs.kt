@@ -5,7 +5,7 @@ openapi: 3.0.3
 info:
   title: 留迹 Backend API
   version: 0.2.0
-  description: 阶段 1：账号注册登录管理本地后端接口
+  description: 账号注册登录管理与阶段 3 社群本地后端接口
 servers:
   - url: http://localhost:8080
 paths:
@@ -147,6 +147,111 @@ paths:
           description: 返回当前用户
         '401':
           description: 未登录或 token 无效
+  /uploads/images:
+    post:
+      summary: 上传社群图片到本地 MinIO
+      description: 使用 multipart/form-data 上传 file 字段，返回可用于发帖的图片 URL。
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: 上传成功，返回图片 URL、对象名、Bucket 和大小
+        '400':
+          description: 非图片、空文件或图片超过大小限制
+  /posts:
+    get:
+      summary: 分页获取帖子流
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: 返回分页帖子列表
+    post:
+      summary: 发布帖子
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 发布成功，返回帖子详情
+  /posts/{id}:
+    get:
+      summary: 获取帖子详情
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 返回帖子详情
+  /posts/{id}/comments:
+    get:
+      summary: 分页获取评论
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 返回评论分页
+    post:
+      summary: 发表评论
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 评论成功
+  /posts/{id}/likes:
+    post:
+      summary: 点赞帖子
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 点赞成功
+    delete:
+      summary: 取消点赞帖子
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 取消点赞成功
+  /comments/{id}/likes:
+    post:
+      summary: 点赞评论
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 点赞成功
+    delete:
+      summary: 取消点赞评论
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 取消点赞成功
+  /reports:
+    post:
+      summary: 举报帖子或评论
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 举报已记录
 components:
   securitySchemes:
     bearerAuth:
@@ -188,7 +293,7 @@ val apiDocsHtml = """
 </head>
 <body>
   <h1>留迹 Backend API</h1>
-  <p>阶段 1：账号注册登录管理。本地开发期验证码会返回在 <code>data.devCode</code>，方便验收。</p>
+  <p>账号注册登录管理 + 阶段 3 社群本地后端。本地开发期验证码会返回在 <code>data.devCode</code>，方便验收。</p>
 
   <div class="card">
     <h2>基础接口</h2>
@@ -210,8 +315,23 @@ val apiDocsHtml = """
   </div>
 
   <div class="card">
-    <h2>阶段 1 验收</h2>
-    <p>按 <code>docs/STAGE_1_ACCEPTANCE.md</code> 执行手机号登录、刷新、退出登录、第三方模拟绑定和错误码验证。</p>
+    <h2>社群接口</h2>
+    <ul>
+      <li><span class="method">POST</span><code>/uploads/images</code> 上传图片到本地 MinIO，返回可用于发帖的图片 URL。</li>
+      <li><span class="method">POST</span><code>/posts</code> 发布文字和图片 URL 帖子。</li>
+      <li><span class="method">GET</span><code>/posts?page=&size=</code> 分页获取帖子流。</li>
+      <li><span class="method">GET</span><code>/posts/{id}</code> 获取帖子详情。</li>
+      <li><span class="method">POST</span><code>/posts/{id}/comments</code> 发表评论。</li>
+      <li><span class="method">GET</span><code>/posts/{id}/comments</code> 分页获取评论。</li>
+      <li><span class="method">POST / DELETE</span><code>/posts/{id}/likes</code> 点赞或取消点赞帖子。</li>
+      <li><span class="method">POST / DELETE</span><code>/comments/{id}/likes</code> 点赞或取消点赞评论。</li>
+      <li><span class="method">POST</span><code>/reports</code> 举报帖子或评论。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>验收文档</h2>
+    <p>账号接口按 <code>docs/STAGE_1_ACCEPTANCE.md</code> 和 <code>docs/STAGE_2_ACCEPTANCE.md</code> 验收；社群接口按 <code>docs/STAGE_3_ACCEPTANCE.md</code> 验收。</p>
   </div>
 
   <p><a href="/openapi.yaml">查看 OpenAPI YAML</a></p>

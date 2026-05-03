@@ -74,6 +74,8 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
 
     runDatabaseMigrations(config.database)
     val authService = AuthService(config.database, config.auth)
+    val communityService = CommunityService(config.database)
+    val objectStorageService = ObjectStorageService(config.objectStorage)
 
     routing {
         get("/") {
@@ -82,7 +84,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
                     put("service", "liujimap-backend")
                     put("docs", "/docs")
                     put("health", "/health")
-                    put("stage", "1-auth-local")
+                    put("stage", "3-community-local")
                 }
             )
         }
@@ -97,7 +99,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
                     put("status", if (databaseStatus == "up") "up" else "degraded")
                     put("database", databaseStatus)
                     put("objectStorage", "configured")
-                    put("stage", "1-auth-local")
+                    put("stage", "3-community-local")
                     put("timestamp", OffsetDateTime.now().toString())
                 }
             )
@@ -113,5 +115,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
 
         authRoutes(authService)
         userRoutes(authService)
+        uploadRoutes(authService, objectStorageService)
+        communityRoutes(authService, communityService)
     }
 }

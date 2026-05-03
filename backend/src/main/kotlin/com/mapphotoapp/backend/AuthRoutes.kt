@@ -1,7 +1,5 @@
 package com.mapphotoapp.backend
 
-import io.ktor.http.HttpHeaders
-import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.request.receive
 import io.ktor.server.routing.Route
@@ -66,12 +64,4 @@ fun Route.userRoutes(authService: AuthService) {
             call.respondApi(data = response.toJsonElement())
         }
     }
-}
-
-private fun ApplicationCall.requireBearerToken(): String {
-    val header = request.headers[HttpHeaders.Authorization]?.trim()
-    if (header.isNullOrBlank() || !header.startsWith("Bearer ", ignoreCase = true)) {
-        unauthorized()
-    }
-    return header.substringAfter(" ").trim().takeIf { it.isNotBlank() } ?: unauthorized()
 }

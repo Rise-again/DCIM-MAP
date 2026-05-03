@@ -165,6 +165,14 @@ class AuthService(
         return CurrentUserResponse(user = user.toDto())
     }
 
+    fun requireUserId(accessToken: String): UUID {
+        val claims = Security.verifyAccessToken(accessToken, auth)
+        withConnection(database) { connection ->
+            ensureSessionStillActive(connection, claims.sessionId, claims.userId)
+        }
+        return claims.userId
+    }
+
     private fun normalizePhone(rawPhone: String): String {
         val phone = rawPhone.trim()
         if (!phonePattern.matches(phone)) {

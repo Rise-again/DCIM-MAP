@@ -3,7 +3,8 @@ package com.mapphotoapp.backend
 data class AppConfig(
     val port: Int,
     val database: DatabaseConfig,
-    val auth: AuthConfig
+    val auth: AuthConfig,
+    val objectStorage: ObjectStorageConfig
 ) {
     companion object {
         fun fromEnv(): AppConfig {
@@ -20,6 +21,13 @@ data class AppConfig(
                     smsCooldownSeconds = env("SMS_COOLDOWN_SECONDS", "60").toLong(),
                     accessTokenMinutes = env("ACCESS_TOKEN_MINUTES", "120").toLong(),
                     refreshTokenDays = env("REFRESH_TOKEN_DAYS", "7").toLong()
+                ),
+                objectStorage = ObjectStorageConfig(
+                    endpoint = env("MINIO_ENDPOINT", "http://localhost:9000"),
+                    publicBaseUrl = env("MINIO_PUBLIC_BASE_URL", "http://localhost:9000"),
+                    accessKey = env("MINIO_ACCESS_KEY", env("MINIO_ROOT_USER", "liujimap")),
+                    secretKey = env("MINIO_SECRET_KEY", env("MINIO_ROOT_PASSWORD", "liujimap_minio_password")),
+                    bucket = env("MINIO_BUCKET", "liujimap-dev")
                 )
             )
         }
@@ -38,6 +46,14 @@ data class AuthConfig(
     val smsCooldownSeconds: Long,
     val accessTokenMinutes: Long,
     val refreshTokenDays: Long
+)
+
+data class ObjectStorageConfig(
+    val endpoint: String,
+    val publicBaseUrl: String,
+    val accessKey: String,
+    val secretKey: String,
+    val bucket: String
 )
 
 private fun env(name: String, default: String): String {

@@ -1,6 +1,7 @@
 package com.mapphotoapp.backend
 
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.header
 import io.ktor.server.response.header
@@ -61,4 +62,12 @@ fun validationError(message: String, code: String = "VALIDATION_ERROR"): Nothing
 
 fun unauthorized(message: String = "请先登录", code: String = "AUTH_REQUIRED"): Nothing {
     throw ApiException(HttpStatusCode.Unauthorized, code, message)
+}
+
+fun ApplicationCall.requireBearerToken(): String {
+    val header = request.headers[HttpHeaders.Authorization]?.trim()
+    if (header.isNullOrBlank() || !header.startsWith("Bearer ", ignoreCase = true)) {
+        unauthorized()
+    }
+    return header.substringAfter(" ").trim().takeIf { it.isNotBlank() } ?: unauthorized()
 }

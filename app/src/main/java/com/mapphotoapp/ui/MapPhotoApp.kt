@@ -83,6 +83,7 @@ import androidx.navigation.compose.rememberNavController
 import coil.compose.AsyncImage
 import com.mapphotoapp.data.PhotoEntity
 import com.mapphotoapp.ui.camera.CameraScreen
+import com.mapphotoapp.ui.community.CommunityScreen
 import com.mapphotoapp.ui.map.MapScreen
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
@@ -105,7 +106,7 @@ private enum class AppTab(
     val icon: ImageVector
 ) {
     Home("首页", Icons.Outlined.Home),
-    Messages("消息", Icons.AutoMirrored.Outlined.Message),
+    Messages("社群", Icons.Outlined.Groups),
     Gallery("地图相册", Icons.Outlined.Map),
     Mall("商城", Icons.Outlined.ShoppingBag),
     Profile("我的", Icons.Outlined.Person)
@@ -157,7 +158,7 @@ fun MapPhotoApp(
                     Box(modifier = Modifier.fillMaxSize()) {
                         when (selectedTab) {
                             AppTab.Home -> HomeScreen(photos = photos)
-                            AppTab.Messages -> MessagesScreen()
+                            AppTab.Messages -> CommunityScreen()
                             AppTab.Gallery -> MapScreen(
                                 photos = photos,
                                 currentLocation = currentLocation,

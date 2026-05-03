@@ -30,6 +30,7 @@ dependencies {
     implementation("org.flywaydb:flyway-core:$flywayVersion")
     implementation("org.flywaydb:flyway-database-postgresql:$flywayVersion")
     implementation("org.postgresql:postgresql:42.7.7")
+    implementation("io.minio:minio:8.5.17")
     implementation("ch.qos.logback:logback-classic:1.5.21")
 
     testImplementation(kotlin("test"))
