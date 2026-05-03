@@ -4,6 +4,7 @@
 /backend/build/
 /local.properties
 /.env
+/deploy_artifacts/
 docs/rendered_plan*/
 docs/~$*.docx
 /.idea/caches/
