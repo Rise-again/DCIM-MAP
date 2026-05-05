@@ -1,8 +1,10 @@
 package com.mapphotoapp.backend
 
+import io.ktor.http.HttpHeaders
 import io.ktor.http.content.PartData
 import io.ktor.http.content.forEachPart
 import io.ktor.server.application.call
+import io.ktor.server.request.header
 import io.ktor.server.request.receiveMultipart
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
@@ -11,17 +13,33 @@ import io.ktor.utils.io.toByteArray
 
 fun Route.uploadRoutes(
     authService: AuthService,
-    objectStorageService: ObjectStorageService
+    objectStorageService: ObjectStorageService,
+    rateLimiter: InMemoryRateLimiter
 ) {
     route("/uploads") {
         post("/images") {
             val userId = authService.requireUserId(call.requireBearerToken())
+            rateLimiter.check(
+                scope = "upload:image",
+                key = userId.toString(),
+                rule = InMemoryRateLimiter.ImageUpload
+            )
+            val contentLength = call.request.header(HttpHeaders.ContentLength)?.toLongOrNull()
+            if (contentLength != null && contentLength > MAX_MULTIPART_BYTES) {
+                validationError("上传请求不能超过 9MB", "UPLOAD_REQUEST_TOO_LARGE")
+            }
+
             val multipart = call.receiveMultipart()
             var uploaded: UploadedImageDto? = null
+            var fileCount = 0
 
             multipart.forEachPart { part ->
                 try {
-                    if (part is PartData.FileItem && uploaded == null) {
+                    if (part is PartData.FileItem) {
+                        fileCount += 1
+                        if (fileCount > 1) {
+                            validationError("单次只能上传 1 张图片", "UPLOAD_TOO_MANY_FILES")
+                        }
                         val contentType = part.contentType?.toString() ?: "application/octet-stream"
                         val bytes = part.provider().toByteArray()
                         uploaded = objectStorageService.uploadCommunityImage(
@@ -41,3 +59,5 @@ fun Route.uploadRoutes(
         }
     }
 }
+
+private const val MAX_MULTIPART_BYTES = 9L * 1024L * 1024L

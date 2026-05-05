@@ -47,3 +47,28 @@ curl http://159.75.159.141/health
 - 不要在安全组开放 `5432`、`8080`、`9000`、`9001`。
 - 当前是 IP + HTTP 测试部署；正式使用时需要域名和 HTTPS。
 - `.env` 不要提交到 Git，也不要截图发到公共场合。
+
+## 6. 备份和恢复
+
+创建数据库备份：
+
+```bash
+chmod +x deploy/scripts/*.sh
+deploy/scripts/backup-postgres.sh
+```
+
+备份文件会保存在 `backups/` 目录。
+
+恢复数据库：
+
+```bash
+deploy/scripts/restore-postgres.sh backups/postgres-YYYYmmdd-HHMMSS.sql.gz
+```
+
+恢复会覆盖当前数据库内容，只在明确需要回滚或演练时执行。
+
+## 7. 云端健康检查
+
+```bash
+deploy/scripts/verify-cloud.sh http://159.75.159.141
+```

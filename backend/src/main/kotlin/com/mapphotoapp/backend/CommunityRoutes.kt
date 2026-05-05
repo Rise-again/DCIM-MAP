@@ -11,11 +11,17 @@ import java.util.UUID
 
 fun Route.communityRoutes(
     authService: AuthService,
-    communityService: CommunityService
+    communityService: CommunityService,
+    rateLimiter: InMemoryRateLimiter
 ) {
     route("/posts") {
         post {
             val userId = authService.requireUserId(call.requireBearerToken())
+            rateLimiter.check(
+                scope = "community:create-post",
+                key = userId.toString(),
+                rule = InMemoryRateLimiter.CreatePost
+            )
             val request = call.receive<CreatePostRequest>()
             call.respondApi(data = communityService.createPost(userId, request).toJsonElement())
         }
@@ -35,6 +41,11 @@ fun Route.communityRoutes(
 
         post("/{id}/comments") {
             val userId = authService.requireUserId(call.requireBearerToken())
+            rateLimiter.check(
+                scope = "community:create-comment",
+                key = userId.toString(),
+                rule = InMemoryRateLimiter.CreateComment
+            )
             val postId = call.parameters["id"].toUuidPath("POST_ID_INVALID")
             val request = call.receive<CreateCommentRequest>()
             call.respondApi(data = communityService.createComment(userId, postId, request).toJsonElement())
@@ -50,12 +61,22 @@ fun Route.communityRoutes(
 
         post("/{id}/likes") {
             val userId = authService.requireUserId(call.requireBearerToken())
+            rateLimiter.check(
+                scope = "community:like-post",
+                key = userId.toString(),
+                rule = InMemoryRateLimiter.Like
+            )
             val postId = call.parameters["id"].toUuidPath("POST_ID_INVALID")
             call.respondApi(data = communityService.likePost(userId, postId).toJsonElement())
         }
 
         delete("/{id}/likes") {
             val userId = authService.requireUserId(call.requireBearerToken())
+            rateLimiter.check(
+                scope = "community:unlike-post",
+                key = userId.toString(),
+                rule = InMemoryRateLimiter.Like
+            )
             val postId = call.parameters["id"].toUuidPath("POST_ID_INVALID")
             call.respondApi(data = communityService.unlikePost(userId, postId).toJsonElement())
         }
@@ -64,12 +85,22 @@ fun Route.communityRoutes(
     route("/comments") {
         post("/{id}/likes") {
             val userId = authService.requireUserId(call.requireBearerToken())
+            rateLimiter.check(
+                scope = "community:like-comment",
+                key = userId.toString(),
+                rule = InMemoryRateLimiter.Like
+            )
             val commentId = call.parameters["id"].toUuidPath("COMMENT_ID_INVALID")
             call.respondApi(data = communityService.likeComment(userId, commentId).toJsonElement())
         }
 
         delete("/{id}/likes") {
             val userId = authService.requireUserId(call.requireBearerToken())
+            rateLimiter.check(
+                scope = "community:unlike-comment",
+                key = userId.toString(),
+                rule = InMemoryRateLimiter.Like
+            )
             val commentId = call.parameters["id"].toUuidPath("COMMENT_ID_INVALID")
             call.respondApi(data = communityService.unlikeComment(userId, commentId).toJsonElement())
         }

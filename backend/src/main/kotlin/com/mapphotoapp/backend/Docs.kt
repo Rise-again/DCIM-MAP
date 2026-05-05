@@ -4,8 +4,8 @@ val openApiYaml = """
 openapi: 3.0.3
 info:
   title: 留迹 Backend API
-  version: 0.2.0
-  description: 账号注册登录管理与阶段 3 社群本地后端接口
+  version: 0.6.0
+  description: 账号注册登录管理、社群接口与阶段 6 稳定性加固接口
 servers:
   - url: http://localhost:8080
 paths:
@@ -150,7 +150,7 @@ paths:
   /uploads/images:
     post:
       summary: 上传社群图片到本地 MinIO
-      description: 使用 multipart/form-data 上传 file 字段，返回可用于发帖的图片 URL。
+      description: 使用 multipart/form-data 上传 file 字段，返回可用于发帖的图片 URL。仅允许 jpg/jpeg、png、webp、gif，单文件不超过 8MB，单次仅允许 1 个文件。
       security:
         - bearerAuth: []
       requestBody:
@@ -168,7 +168,9 @@ paths:
         '200':
           description: 上传成功，返回图片 URL、对象名、Bucket 和大小
         '400':
-          description: 非图片、空文件或图片超过大小限制
+          description: 非图片、空文件、文件过大、文件数量过多或请求体过大
+        '429':
+          description: 上传过于频繁
   /posts:
     get:
       summary: 分页获取帖子流
@@ -191,6 +193,8 @@ paths:
       responses:
         '200':
           description: 发布成功，返回帖子详情
+        '429':
+          description: 发帖过于频繁
   /posts/{id}:
     get:
       summary: 获取帖子详情
@@ -214,6 +218,8 @@ paths:
       responses:
         '200':
           description: 评论成功
+        '429':
+          description: 评论过于频繁
   /posts/{id}/likes:
     post:
       summary: 点赞帖子
@@ -293,7 +299,7 @@ val apiDocsHtml = """
 </head>
 <body>
   <h1>留迹 Backend API</h1>
-  <p>账号注册登录管理 + 阶段 3 社群本地后端。本地开发期验证码会返回在 <code>data.devCode</code>，方便验收。</p>
+  <p>账号注册登录管理 + 社群接口 + 阶段 6 稳定性加固。本地开发期验证码会返回在 <code>data.devCode</code>，方便验收。</p>
 
   <div class="card">
     <h2>基础接口</h2>
@@ -312,6 +318,7 @@ val apiDocsHtml = """
       <li><span class="method">POST</span><code>/auth/oauth/bind-phone</code> 第三方账号绑定手机号并登录。</li>
       <li><span class="method">GET</span><code>/users/me</code> 使用 Bearer Token 获取当前用户。</li>
     </ul>
+    <p>验证码、手机号登录和模拟第三方登录均已加入基础限流，频繁请求会返回 <code>429</code>。</p>
   </div>
 
   <div class="card">
@@ -327,11 +334,13 @@ val apiDocsHtml = """
       <li><span class="method">POST / DELETE</span><code>/comments/{id}/likes</code> 点赞或取消点赞评论。</li>
       <li><span class="method">POST</span><code>/reports</code> 举报帖子或评论。</li>
     </ul>
+    <p>图片上传限制：仅允许 jpg/jpeg、png、webp、gif；单文件 8MB 内；单次只传 1 个文件；发帖最多 9 张图片。</p>
+    <p>发帖、评论、点赞和上传均已加入基础限流，频繁操作会返回统一 JSON 错误。</p>
   </div>
 
   <div class="card">
     <h2>验收文档</h2>
-    <p>账号接口按 <code>docs/STAGE_1_ACCEPTANCE.md</code> 和 <code>docs/STAGE_2_ACCEPTANCE.md</code> 验收；社群接口按 <code>docs/STAGE_3_ACCEPTANCE.md</code> 验收。</p>
+    <p>账号接口按 <code>docs/STAGE_1_ACCEPTANCE.md</code> 和 <code>docs/STAGE_2_ACCEPTANCE.md</code> 验收；社群接口按 <code>docs/STAGE_3_ACCEPTANCE.md</code> 和 <code>docs/STAGE_4_ACCEPTANCE.md</code> 验收；稳定性加固按 <code>docs/STAGE_6_ACCEPTANCE.md</code> 验收。</p>
   </div>
 
   <p><a href="/openapi.yaml">查看 OpenAPI YAML</a></p>

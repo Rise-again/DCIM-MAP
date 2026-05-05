@@ -76,6 +76,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
     val authService = AuthService(config.database, config.auth)
     val communityService = CommunityService(config.database)
     val objectStorageService = ObjectStorageService(config.objectStorage)
+    val rateLimiter = InMemoryRateLimiter()
 
     routing {
         get("/") {
@@ -84,7 +85,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
                     put("service", "liujimap-backend")
                     put("docs", "/docs")
                     put("health", "/health")
-                    put("stage", "3-community-local")
+                    put("stage", CURRENT_STAGE)
                 }
             )
         }
@@ -99,7 +100,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
                     put("status", if (databaseStatus == "up") "up" else "degraded")
                     put("database", databaseStatus)
                     put("objectStorage", "configured")
-                    put("stage", "3-community-local")
+                    put("stage", CURRENT_STAGE)
                     put("timestamp", OffsetDateTime.now().toString())
                 }
             )
@@ -113,9 +114,11 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
             call.respondText(apiDocsHtml, io.ktor.http.ContentType.Text.Html)
         }
 
-        authRoutes(authService)
+        authRoutes(authService, rateLimiter)
         userRoutes(authService)
-        uploadRoutes(authService, objectStorageService)
-        communityRoutes(authService, communityService)
+        uploadRoutes(authService, objectStorageService, rateLimiter)
+        communityRoutes(authService, communityService, rateLimiter)
     }
 }
+
+private const val CURRENT_STAGE = "6-stability-hardening"

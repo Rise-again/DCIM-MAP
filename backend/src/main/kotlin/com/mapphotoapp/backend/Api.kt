@@ -64,6 +64,10 @@ fun unauthorized(message: String = "请先登录", code: String = "AUTH_REQUIRED
     throw ApiException(HttpStatusCode.Unauthorized, code, message)
 }
 
+fun tooManyRequests(message: String = "操作过于频繁，请稍后再试", code: String = "RATE_LIMITED"): Nothing {
+    throw ApiException(HttpStatusCode.TooManyRequests, code, message)
+}
+
 fun ApplicationCall.requireBearerToken(): String {
     val header = request.headers[HttpHeaders.Authorization]?.trim()
     if (header.isNullOrBlank() || !header.startsWith("Bearer ", ignoreCase = true)) {

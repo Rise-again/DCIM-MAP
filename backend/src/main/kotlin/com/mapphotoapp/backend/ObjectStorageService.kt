@@ -95,8 +95,9 @@ class ObjectStorageService(
     }
 
     private fun validateImage(contentType: String, bytes: ByteArray) {
-        if (!contentType.startsWith("image/")) {
-            validationError("只允许上传图片文件", "UPLOAD_NOT_IMAGE")
+        val normalizedType = contentType.lowercase()
+        if (normalizedType !in ALLOWED_IMAGE_TYPES) {
+            validationError("只允许上传 jpg、png、webp 或 gif 图片", "UPLOAD_IMAGE_TYPE_UNSUPPORTED")
         }
         if (bytes.isEmpty()) {
             validationError("上传文件不能为空", "UPLOAD_EMPTY")
@@ -122,3 +123,10 @@ class ObjectStorageService(
         }
     }
 }
+
+private val ALLOWED_IMAGE_TYPES = setOf(
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif"
+)
