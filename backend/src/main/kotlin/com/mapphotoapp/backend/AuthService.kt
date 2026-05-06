@@ -82,8 +82,9 @@ class AuthService(
         deviceName: String?
     ): AuthTokenResponse {
         val platform = normalizeProvider(rawPlatform)
-        if (providerOpenId.isBlank()) {
-            validationError("第三方账号标识不能为空", "OAUTH_OPEN_ID_REQUIRED")
+        val openId = providerOpenId.trim()
+        if (openId.isBlank()) {
+            validationError("Third-party account id is required.", "OAUTH_OPEN_ID_REQUIRED")
         }
         val phone = normalizePhone(rawPhone)
         requireCode(code)
@@ -92,7 +93,7 @@ class AuthService(
             connection.inTransaction {
                 consumeSmsCode(connection, phone, "login", code)
                 val user = createOrGetUserByPhone(connection, phone)
-                bindOAuthAccount(connection, user.id, platform, providerOpenId.trim())
+                bindOAuthAccount(connection, user.id, platform, openId)
                 createTokenResponse(connection, user, deviceName)
             }
         }
@@ -100,30 +101,52 @@ class AuthService(
 
     fun refresh(refreshToken: String): RefreshTokenResponse {
         if (refreshToken.isBlank()) {
-            unauthorized("Refresh Token 不能为空", "AUTH_INVALID_REFRESH_TOKEN")
+            unauthorized("Refresh token is required.", "AUTH_INVALID_REFRESH_TOKEN")
         }
         val refreshTokenHash = Security.hashValue(refreshToken)
         val now = OffsetDateTime.now(ZoneOffset.UTC)
 
         return withConnection(database) { connection ->
             connection.inTransaction {
-                val session = findActiveSessionByRefreshHash(connection, refreshTokenHash, now)
+                val tokenRecord = findTokenHistoryByHash(connection, refreshTokenHash)
+
+                if (tokenRecord != null && tokenRecord.status != REFRESH_STATUS_ACTIVE) {
+                    markRefreshTokenReused(connection, refreshTokenHash)
+                    revokeAllSessions(connection, tokenRecord.userId)
+                    throw ApiException(
+                        HttpStatusCode.Unauthorized,
+                        "AUTH_INVALID_REFRESH_TOKEN",
+                        "Login state has expired. Please sign in again."
+                    )
+                }
+
+                val session = when {
+                    tokenRecord != null -> findSessionByIdForUpdate(connection, tokenRecord.sessionId)
+                    else -> findLegacySessionByRefreshHash(connection, refreshTokenHash)
+                }
+
+                if (session == null || session.revokedAt != null || session.expiresAt.isBefore(now)) {
+                    if (tokenRecord != null) {
+                        revokeTokenHistory(connection, refreshTokenHash)
+                    }
+                    throw ApiException(
+                        HttpStatusCode.Unauthorized,
+                        "AUTH_INVALID_REFRESH_TOKEN",
+                        "Login state has expired. Please sign in again."
+                    )
+                }
+
                 val newRefreshToken = Security.generateRefreshToken()
                 val newRefreshTokenHash = Security.hashValue(newRefreshToken)
                 val refreshExpiresAt = now.plusDays(auth.refreshTokenDays)
 
-                connection.prepareStatement(
-                    """
-                    update user_sessions
-                    set refresh_token_hash = ?, expires_at = ?, updated_at = now()
-                    where id = ?
-                    """.trimIndent()
-                ).use { statement ->
-                    statement.setString(1, newRefreshTokenHash)
-                    statement.setObject(2, refreshExpiresAt)
-                    statement.setObject(3, session.id)
-                    statement.executeUpdate()
-                }
+                rotateRefreshToken(
+                    connection = connection,
+                    oldTokenHash = refreshTokenHash,
+                    newTokenHash = newRefreshTokenHash,
+                    session = session,
+                    refreshExpiresAt = refreshExpiresAt
+                )
 
                 val (accessToken, accessExpiresIn) = Security.issueAccessToken(session.userId, session.id, auth)
                 RefreshTokenResponse(
@@ -142,22 +165,30 @@ class AuthService(
         }
         val refreshTokenHash = Security.hashValue(refreshToken)
         val updatedRows = withConnection(database) { connection ->
-            connection.prepareStatement(
-                """
-                update user_sessions
-                set revoked_at = now(), updated_at = now()
-                where refresh_token_hash = ? and revoked_at is null
-                """.trimIndent()
-            ).use { statement ->
-                statement.setString(1, refreshTokenHash)
-                statement.executeUpdate()
+            connection.inTransaction {
+                val tokenRecord = findTokenHistoryByHash(connection, refreshTokenHash)
+                val rows = connection.prepareStatement(
+                    """
+                    update user_sessions
+                    set revoked_at = now(), updated_at = now()
+                    where refresh_token_hash = ? and revoked_at is null
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setString(1, refreshTokenHash)
+                    statement.executeUpdate()
+                }
+
+                if (tokenRecord != null) {
+                    revokeTokenHistory(connection, refreshTokenHash)
+                }
+                rows
             }
         }
         return LogoutResponse(revoked = updatedRows > 0)
     }
 
     fun getCurrentUser(accessToken: String): CurrentUserResponse {
-        val claims = Security.verifyAccessToken(accessToken, auth)
+        val claims = requireClaims(accessToken)
         val user = withConnection(database) { connection ->
             ensureSessionStillActive(connection, claims.sessionId, claims.userId)
             findUserById(connection, claims.userId)
@@ -166,17 +197,92 @@ class AuthService(
     }
 
     fun requireUserId(accessToken: String): UUID {
+        return requireClaims(accessToken).userId
+    }
+
+    fun listSessions(accessToken: String): SessionsResponse {
+        val claims = requireClaims(accessToken)
+        val sessions = withConnection(database) { connection ->
+            connection.prepareStatement(
+                """
+                select id, device_name, created_at, last_refreshed_at, expires_at, revoked_at
+                from user_sessions
+                where user_id = ?
+                order by created_at desc
+                """.trimIndent()
+            ).use { statement ->
+                statement.setObject(1, claims.userId)
+                statement.executeQuery().use { result ->
+                    val items = mutableListOf<SessionDto>()
+                    while (result.next()) {
+                        val id = result.getObject("id", UUID::class.java)
+                        items += SessionDto(
+                            id = id.toString(),
+                            deviceName = result.getString("device_name"),
+                            createdAt = result.getObject("created_at", OffsetDateTime::class.java).toString(),
+                            lastRefreshedAt = result.getObject("last_refreshed_at", OffsetDateTime::class.java)?.toString(),
+                            expiresAt = result.getObject("expires_at", OffsetDateTime::class.java).toString(),
+                            revokedAt = result.getObject("revoked_at", OffsetDateTime::class.java)?.toString(),
+                            current = id == claims.sessionId
+                        )
+                    }
+                    items
+                }
+            }
+        }
+        return SessionsResponse(sessions)
+    }
+
+    fun revokeSession(accessToken: String, rawSessionId: String): DeleteSessionResponse {
+        val claims = requireClaims(accessToken)
+        val sessionId = try {
+            UUID.fromString(rawSessionId)
+        } catch (_: IllegalArgumentException) {
+            validationError("Session id is invalid.", "SESSION_ID_INVALID")
+        }
+
+        val updatedRows = withConnection(database) { connection ->
+            connection.inTransaction {
+                val rows = connection.prepareStatement(
+                    """
+                    update user_sessions
+                    set revoked_at = coalesce(revoked_at, now()), updated_at = now()
+                    where id = ? and user_id = ? and revoked_at is null
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setObject(1, sessionId)
+                    statement.setObject(2, claims.userId)
+                    statement.executeUpdate()
+                }
+
+                connection.prepareStatement(
+                    """
+                    update refresh_token_history
+                    set status = 'revoked', revoked_at = coalesce(revoked_at, now())
+                    where session_id = ? and status = 'active'
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setObject(1, sessionId)
+                    statement.executeUpdate()
+                }
+                rows
+            }
+        }
+        return DeleteSessionResponse(revoked = updatedRows > 0)
+    }
+
+    private fun requireClaims(accessToken: String): AccessTokenClaims {
         val claims = Security.verifyAccessToken(accessToken, auth)
         withConnection(database) { connection ->
             ensureSessionStillActive(connection, claims.sessionId, claims.userId)
         }
-        return claims.userId
+        return claims
     }
 
     private fun normalizePhone(rawPhone: String): String {
         val phone = rawPhone.trim()
         if (!phonePattern.matches(phone)) {
-            validationError("手机号格式不正确", "PHONE_INVALID")
+            validationError("Phone number format is invalid.", "PHONE_INVALID")
         }
         return phone
     }
@@ -184,14 +290,14 @@ class AuthService(
     private fun normalizeProvider(rawProvider: String): String {
         val provider = rawProvider.trim().lowercase()
         if (provider !in allowedProviders) {
-            validationError("第三方登录平台只支持 wechat 或 qq", "OAUTH_PLATFORM_INVALID")
+            validationError("OAuth platform must be wechat or qq.", "OAUTH_PLATFORM_INVALID")
         }
         return provider
     }
 
     private fun requireCode(code: String) {
         if (!Regex("^\\d{6}$").matches(code.trim())) {
-            validationError("验证码必须是 6 位数字", "CODE_REQUIRED")
+            validationError("Verification code must be 6 digits.", "CODE_REQUIRED")
         }
     }
 
@@ -219,7 +325,7 @@ class AuthService(
                         throw ApiException(
                             HttpStatusCode.TooManyRequests,
                             "SMS_TOO_FREQUENT",
-                            "验证码发送太频繁，请稍后再试"
+                            "Verification code was requested too frequently. Please try again later."
                         )
                     }
                 }
@@ -255,15 +361,15 @@ class AuthService(
                     )
                 }
             }
-        } ?: throw ApiException(HttpStatusCode.BadRequest, "CODE_INVALID", "验证码不正确或已失效")
+        } ?: throw ApiException(HttpStatusCode.BadRequest, "CODE_INVALID", "Verification code is invalid or expired.")
 
         if (latestCode.expiresAt.isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
-            throw ApiException(HttpStatusCode.BadRequest, "CODE_EXPIRED", "验证码已过期，请重新获取")
+            throw ApiException(HttpStatusCode.BadRequest, "CODE_EXPIRED", "Verification code has expired.")
         }
 
         val expectedHash = Security.hashSmsCode(phone, purpose, code.trim(), auth.jwtSecret)
         if (latestCode.codeHash != expectedHash) {
-            throw ApiException(HttpStatusCode.BadRequest, "CODE_INVALID", "验证码不正确")
+            throw ApiException(HttpStatusCode.BadRequest, "CODE_INVALID", "Verification code is invalid.")
         }
 
         connection.prepareStatement(
@@ -290,7 +396,7 @@ class AuthService(
             }
         }
 
-        val nickname = "留迹用户${phone.takeLast(4)}"
+        val nickname = "liujimap-${phone.takeLast(4)}"
         connection.prepareStatement(
             """
             insert into user_profiles(user_id, nickname)
@@ -352,6 +458,8 @@ class AuthService(
             }
         }
 
+        insertRefreshTokenHistory(connection, refreshTokenHash, sessionId, user.id, REFRESH_STATUS_ACTIVE)
+
         val (accessToken, accessExpiresIn) = Security.issueAccessToken(user.id, sessionId, auth)
         return AuthTokenResponse(
             user = user.toDto(),
@@ -362,36 +470,194 @@ class AuthService(
         )
     }
 
-    private fun findActiveSessionByRefreshHash(
+    private fun rotateRefreshToken(
         connection: Connection,
-        refreshTokenHash: String,
-        now: OffsetDateTime
-    ): SessionRecord {
+        oldTokenHash: String,
+        newTokenHash: String,
+        session: SessionRecord,
+        refreshExpiresAt: OffsetDateTime
+    ) {
+        connection.prepareStatement(
+            """
+            update user_sessions
+            set refresh_token_hash = ?, expires_at = ?, last_refreshed_at = now(), updated_at = now()
+            where id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, newTokenHash)
+            statement.setObject(2, refreshExpiresAt)
+            statement.setObject(3, session.id)
+            statement.executeUpdate()
+        }
+
+        connection.prepareStatement(
+            """
+            update refresh_token_history
+            set status = 'rotated', rotated_at = now()
+            where token_hash = ? and status = 'active'
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, oldTokenHash)
+            statement.executeUpdate()
+        }
+
+        insertRefreshTokenHistory(connection, newTokenHash, session.id, session.userId, REFRESH_STATUS_ACTIVE)
+    }
+
+    private fun insertRefreshTokenHistory(
+        connection: Connection,
+        tokenHash: String,
+        sessionId: UUID,
+        userId: UUID,
+        status: String
+    ) {
+        connection.prepareStatement(
+            """
+            insert into refresh_token_history(token_hash, session_id, user_id, status)
+            values (?, ?, ?, ?)
+            on conflict(token_hash) do nothing
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, tokenHash)
+            statement.setObject(2, sessionId)
+            statement.setObject(3, userId)
+            statement.setString(4, status)
+            statement.executeUpdate()
+        }
+    }
+
+    private fun findTokenHistoryByHash(connection: Connection, refreshTokenHash: String): RefreshTokenRecord? {
         return connection.prepareStatement(
             """
-            select id, user_id, expires_at, revoked_at
-            from user_sessions
-            where refresh_token_hash = ?
+            select token_hash, session_id, user_id, status
+            from refresh_token_history
+            where token_hash = ?
             limit 1
+            for update
             """.trimIndent()
         ).use { statement ->
             statement.setString(1, refreshTokenHash)
             statement.executeQuery().use { result ->
                 if (!result.next()) {
-                    throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_REFRESH_TOKEN", "登录状态已失效，请重新登录")
+                    null
+                } else {
+                    RefreshTokenRecord(
+                        tokenHash = result.getString("token_hash"),
+                        sessionId = result.getObject("session_id", UUID::class.java),
+                        userId = result.getObject("user_id", UUID::class.java),
+                        status = result.getString("status")
+                    )
                 }
-
-                val revokedAt = result.getObject("revoked_at", OffsetDateTime::class.java)
-                val expiresAt = result.getObject("expires_at", OffsetDateTime::class.java)
-                if (revokedAt != null || expiresAt.isBefore(now)) {
-                    throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_REFRESH_TOKEN", "登录状态已失效，请重新登录")
-                }
-
-                SessionRecord(
-                    id = result.getObject("id", UUID::class.java),
-                    userId = result.getObject("user_id", UUID::class.java)
-                )
             }
+        }
+    }
+
+    private fun findLegacySessionByRefreshHash(connection: Connection, refreshTokenHash: String): SessionRecord? {
+        val session = connection.prepareStatement(
+            """
+            select id, user_id, expires_at, revoked_at
+            from user_sessions
+            where refresh_token_hash = ?
+            limit 1
+            for update
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, refreshTokenHash)
+            statement.executeQuery().use { result ->
+                if (!result.next()) {
+                    null
+                } else {
+                    SessionRecord(
+                        id = result.getObject("id", UUID::class.java),
+                        userId = result.getObject("user_id", UUID::class.java),
+                        expiresAt = result.getObject("expires_at", OffsetDateTime::class.java),
+                        revokedAt = result.getObject("revoked_at", OffsetDateTime::class.java)
+                    )
+                }
+            }
+        }
+
+        if (session != null) {
+            insertRefreshTokenHistory(connection, refreshTokenHash, session.id, session.userId, REFRESH_STATUS_ACTIVE)
+        }
+        return session
+    }
+
+    private fun findSessionByIdForUpdate(connection: Connection, sessionId: UUID): SessionRecord? {
+        return connection.prepareStatement(
+            """
+            select id, user_id, expires_at, revoked_at
+            from user_sessions
+            where id = ?
+            limit 1
+            for update
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, sessionId)
+            statement.executeQuery().use { result ->
+                if (!result.next()) {
+                    null
+                } else {
+                    SessionRecord(
+                        id = result.getObject("id", UUID::class.java),
+                        userId = result.getObject("user_id", UUID::class.java),
+                        expiresAt = result.getObject("expires_at", OffsetDateTime::class.java),
+                        revokedAt = result.getObject("revoked_at", OffsetDateTime::class.java)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun revokeTokenHistory(connection: Connection, tokenHash: String) {
+        connection.prepareStatement(
+            """
+            update refresh_token_history
+            set status = 'revoked', revoked_at = coalesce(revoked_at, now())
+            where token_hash = ? and status = 'active'
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, tokenHash)
+            statement.executeUpdate()
+        }
+    }
+
+    private fun markRefreshTokenReused(connection: Connection, tokenHash: String) {
+        connection.prepareStatement(
+            """
+            update refresh_token_history
+            set reused_at = coalesce(reused_at, now())
+            where token_hash = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, tokenHash)
+            statement.executeUpdate()
+        }
+    }
+
+    private fun revokeAllSessions(connection: Connection, userId: UUID) {
+        connection.prepareStatement(
+            """
+            update user_sessions
+            set revoked_at = coalesce(revoked_at, now()),
+                reuse_detected_at = coalesce(reuse_detected_at, now()),
+                updated_at = now()
+            where user_id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
+        }
+
+        connection.prepareStatement(
+            """
+            update refresh_token_history
+            set status = 'revoked', revoked_at = coalesce(revoked_at, now())
+            where user_id = ? and status = 'active'
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
         }
     }
 
@@ -408,7 +674,7 @@ class AuthService(
             statement.setObject(2, userId)
             statement.executeQuery().use { result ->
                 if (!result.next()) {
-                    throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "登录状态已失效，请重新登录")
+                    throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "Login state has expired.")
                 }
             }
         }
@@ -427,7 +693,7 @@ class AuthService(
             statement.setObject(1, userId)
             statement.executeQuery().use { result ->
                 if (!result.next()) {
-                    throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "用户不存在或已被禁用")
+                    throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "User does not exist or is disabled.")
                 }
                 UserRecord(
                     id = result.getObject("id", UUID::class.java),
@@ -437,6 +703,10 @@ class AuthService(
             }
         }
     }
+
+    private companion object {
+        const val REFRESH_STATUS_ACTIVE = "active"
+    }
 }
 
 private data class VerificationCodeRow(
@@ -445,9 +715,18 @@ private data class VerificationCodeRow(
     val expiresAt: OffsetDateTime
 )
 
+private data class RefreshTokenRecord(
+    val tokenHash: String,
+    val sessionId: UUID,
+    val userId: UUID,
+    val status: String
+)
+
 private data class SessionRecord(
     val id: UUID,
-    val userId: UUID
+    val userId: UUID,
+    val expiresAt: OffsetDateTime,
+    val revokedAt: OffsetDateTime?
 )
 
 private data class UserRecord(

@@ -147,6 +147,28 @@ paths:
           description: 返回当前用户
         '401':
           description: 未登录或 token 无效
+  /sessions:
+    get:
+      summary: 获取当前用户的登录设备/会话列表
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 返回当前用户所有 session，包含当前 session 标记
+  /sessions/{id}:
+    delete:
+      summary: 撤销指定登录 session
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: session 已撤销或原本不可用
   /uploads/images:
     post:
       summary: 上传社群图片到本地 MinIO
@@ -317,6 +339,7 @@ val apiDocsHtml = """
       <li><span class="method">POST</span><code>/auth/oauth/mock</code> 模拟微信/QQ 授权。</li>
       <li><span class="method">POST</span><code>/auth/oauth/bind-phone</code> 第三方账号绑定手机号并登录。</li>
       <li><span class="method">GET</span><code>/users/me</code> 使用 Bearer Token 获取当前用户。</li>
+      <li><span class="method">GET / DELETE</span><code>/sessions</code> 查看和撤销登录设备 session。</li>
     </ul>
     <p>验证码、手机号登录和模拟第三方登录均已加入基础限流，频繁请求会返回 <code>429</code>。</p>
   </div>

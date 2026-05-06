@@ -116,6 +116,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
 
         authRoutes(authService, rateLimiter)
         userRoutes(authService)
+        sessionRoutes(authService)
         uploadRoutes(authService, objectStorageService, rateLimiter)
         communityRoutes(authService, communityService, rateLimiter)
     }

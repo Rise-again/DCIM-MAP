@@ -3,6 +3,7 @@ package com.mapphotoapp.backend
 import io.ktor.server.application.call
 import io.ktor.server.request.receive
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
@@ -84,6 +85,24 @@ fun Route.userRoutes(authService: AuthService) {
     route("/users") {
         get("/me") {
             val response = authService.getCurrentUser(call.requireBearerToken())
+            call.respondApi(data = response.toJsonElement())
+        }
+    }
+}
+
+fun Route.sessionRoutes(authService: AuthService) {
+    route("/sessions") {
+        get {
+            val response = authService.listSessions(call.requireBearerToken())
+            call.respondApi(data = response.toJsonElement())
+        }
+
+        delete("/{id}") {
+            val sessionId = call.parameters["id"].orEmpty()
+            val response = authService.revokeSession(
+                accessToken = call.requireBearerToken(),
+                rawSessionId = sessionId
+            )
             call.respondApi(data = response.toJsonElement())
         }
     }

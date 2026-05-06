@@ -87,3 +87,24 @@ data class OAuthMockResponse(
 data class CurrentUserResponse(
     val user: AuthUserDto
 )
+
+@Serializable
+data class SessionDto(
+    val id: String,
+    val deviceName: String? = null,
+    val createdAt: String,
+    val lastRefreshedAt: String? = null,
+    val expiresAt: String,
+    val revokedAt: String? = null,
+    val current: Boolean
+)
+
+@Serializable
+data class SessionsResponse(
+    val sessions: List<SessionDto>
+)
+
+@Serializable
+data class DeleteSessionResponse(
+    val revoked: Boolean
+)
