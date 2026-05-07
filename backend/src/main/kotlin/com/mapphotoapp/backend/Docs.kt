@@ -4,8 +4,8 @@ val openApiYaml = """
 openapi: 3.0.3
 info:
   title: 留迹 Backend API
-  version: 0.6.3
-  description: 账号注册登录管理、社群接口、阶段 6 稳定性加固、设备风控与阶段 6.3 隐私/注销能力
+  version: 0.6.4
+  description: 账号注册登录管理、社群接口、阶段 6 稳定性加固、阶段 6.3 隐私/注销能力与阶段 6.4 社群分页一致性能力
 servers:
   - url: http://localhost:8080
 paths:
@@ -165,6 +165,24 @@ paths:
           description: 账号已注销，资料已脱敏，session 已撤销，清理任务已入队
         '401':
           description: 未登录或 token 无效
+  /users/{id}:
+    get:
+      summary: 获取公开用户资料
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 返回昵称、头像、简介和公开统计，不返回手机号等敏感信息
+        '404':
+          description: 用户不存在或已注销
+        '401':
+          description: 未登录或 token 无效
   /sessions:
     get:
       summary: 获取当前用户的登录设备/会话列表
@@ -223,9 +241,16 @@ paths:
         - name: size
           in: query
           schema: { type: integer, default: 20 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+          description: 新版游标分页；传 cursor 或 limit 时返回 nextCursor。
+        - name: limit
+          in: query
+          schema: { type: integer, default: 20 }
       responses:
         '200':
-          description: 返回分页帖子列表
+          description: 返回 page/size 或 cursor/limit 分页帖子列表
     post:
       summary: 发布帖子
       security:
@@ -248,9 +273,16 @@ paths:
       summary: 分页获取评论
       security:
         - bearerAuth: []
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 20 }
       responses:
         '200':
-          description: 返回评论分页
+          description: 返回 page/size 或 cursor/limit 评论分页
     post:
       summary: 发表评论
       security:
@@ -339,7 +371,7 @@ val apiDocsHtml = """
 </head>
 <body>
   <h1>留迹 Backend API</h1>
-  <p>账号注册登录管理 + 社群接口 + 阶段 6 稳定性加固 + 阶段 6.3 隐私/注销能力。本地开发期验证码会返回在 <code>data.devCode</code>，方便验收。</p>
+  <p>账号注册登录管理 + 社群接口 + 阶段 6 稳定性加固 + 阶段 6.3 隐私/注销能力 + 阶段 6.4 社群分页一致性能力。本地开发期验证码会返回在 <code>data.devCode</code>，方便验收。</p>
 
   <div class="card">
     <h2>基础接口</h2>
@@ -381,7 +413,7 @@ val apiDocsHtml = """
 
   <div class="card">
     <h2>验收文档</h2>
-    <p>账号接口按 <code>docs/STAGE_1_ACCEPTANCE.md</code> 和 <code>docs/STAGE_2_ACCEPTANCE.md</code> 验收；社群接口按 <code>docs/STAGE_3_ACCEPTANCE.md</code> 和 <code>docs/STAGE_4_ACCEPTANCE.md</code> 验收；稳定性加固按 <code>docs/STAGE_6_ACCEPTANCE.md</code> 验收。</p>
+    <p>账号接口按 <code>docs/STAGE_1_ACCEPTANCE.md</code> 和 <code>docs/STAGE_2_ACCEPTANCE.md</code> 验收；社群接口按 <code>docs/STAGE_3_ACCEPTANCE.md</code>、<code>docs/STAGE_4_ACCEPTANCE.md</code> 和 <code>docs/STAGE_6_4_ACCEPTANCE.md</code> 验收；稳定性加固按 <code>docs/STAGE_6_ACCEPTANCE.md</code> 验收。</p>
   </div>
 
   <p><a href="/openapi.yaml">查看 OpenAPI YAML</a></p>

@@ -100,6 +100,12 @@ class InMemoryRateLimiter(
             message = "Like action was requested too frequently.",
             code = ErrorCodes.LIKE_RATE_LIMITED
         )
+        val Report = RateLimitRule(
+            maxRequests = 20,
+            windowMillis = 10 * 60 * 1000L,
+            message = "Report was requested too frequently.",
+            code = ErrorCodes.REPORT_RATE_LIMITED
+        )
         val ImageUpload = RateLimitRule(
             maxRequests = 20,
             windowMillis = 10 * 60 * 1000L,

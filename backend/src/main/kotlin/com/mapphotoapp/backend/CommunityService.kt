@@ -3,7 +3,9 @@ package com.mapphotoapp.backend
 import io.ktor.http.HttpStatusCode
 import java.sql.Connection
 import java.sql.ResultSet
+import java.nio.charset.StandardCharsets
 import java.time.OffsetDateTime
+import java.util.Base64
 import java.util.UUID
 
 class CommunityService(
@@ -86,6 +88,57 @@ class CommunityService(
         }
     }
 
+    fun listPostsByCursor(userId: UUID, rawCursor: String?, limit: Int): CursorPageResponse<PostDto> {
+        val normalizedLimit = limit.coerceIn(1, 50)
+        val cursor = decodeCursor(rawCursor)
+
+        return withConnection(database) { connection ->
+            val rows = if (cursor == null) {
+                connection.prepareStatement(
+                    """
+                    select id, created_at
+                    from posts
+                    where deleted_at is null and visibility = 'public'
+                    order by created_at desc, id desc
+                    limit ?
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setInt(1, normalizedLimit + 1)
+                    readCursorRows(statement.executeQuery())
+                }
+            } else {
+                connection.prepareStatement(
+                    """
+                    select id, created_at
+                    from posts
+                    where deleted_at is null and visibility = 'public'
+                      and (created_at < ? or (created_at = ? and id < ?))
+                    order by created_at desc, id desc
+                    limit ?
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setObject(1, cursor.createdAt)
+                    statement.setObject(2, cursor.createdAt)
+                    statement.setObject(3, cursor.id)
+                    statement.setInt(4, normalizedLimit + 1)
+                    readCursorRows(statement.executeQuery())
+                }
+            }
+
+            val items = rows.take(normalizedLimit)
+            CursorPageResponse(
+                items = items.map { row -> getPost(connection, userId, row.id) },
+                nextCursor = if (rows.size > normalizedLimit && items.isNotEmpty()) {
+                    encodeCursor(items.last().createdAt, items.last().id)
+                } else {
+                    null
+                },
+                limit = normalizedLimit,
+                hasMore = rows.size > normalizedLimit
+            )
+        }
+    }
+
     fun getPost(userId: UUID, postId: UUID): PostDto {
         return withConnection(database) { connection ->
             getPost(connection, userId, postId)
@@ -100,7 +153,7 @@ class CommunityService(
             connection.inTransaction {
                 ensurePostExists(connection, postId)
                 if (parentId != null) {
-                    ensureCommentExists(connection, parentId, postId)
+                    ensureTopLevelParentComment(connection, parentId, postId)
                 }
                 val id = connection.prepareStatement(
                     """
@@ -164,6 +217,60 @@ class CommunityService(
                 page = normalizedPage,
                 size = normalizedSize,
                 hasMore = ids.size > normalizedSize
+            )
+        }
+    }
+
+    fun listCommentsByCursor(userId: UUID, postId: UUID, rawCursor: String?, limit: Int): CursorPageResponse<CommentDto> {
+        val normalizedLimit = limit.coerceIn(1, 50)
+        val cursor = decodeCursor(rawCursor)
+
+        return withConnection(database) { connection ->
+            ensurePostExists(connection, postId)
+            val rows = if (cursor == null) {
+                connection.prepareStatement(
+                    """
+                    select id, created_at
+                    from comments
+                    where post_id = ? and deleted_at is null
+                    order by created_at asc, id asc
+                    limit ?
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setObject(1, postId)
+                    statement.setInt(2, normalizedLimit + 1)
+                    readCursorRows(statement.executeQuery())
+                }
+            } else {
+                connection.prepareStatement(
+                    """
+                    select id, created_at
+                    from comments
+                    where post_id = ? and deleted_at is null
+                      and (created_at > ? or (created_at = ? and id > ?))
+                    order by created_at asc, id asc
+                    limit ?
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setObject(1, postId)
+                    statement.setObject(2, cursor.createdAt)
+                    statement.setObject(3, cursor.createdAt)
+                    statement.setObject(4, cursor.id)
+                    statement.setInt(5, normalizedLimit + 1)
+                    readCursorRows(statement.executeQuery())
+                }
+            }
+
+            val items = rows.take(normalizedLimit)
+            CursorPageResponse(
+                items = items.map { row -> getComment(connection, userId, row.id) },
+                nextCursor = if (rows.size > normalizedLimit && items.isNotEmpty()) {
+                    encodeCursor(items.last().createdAt, items.last().id)
+                } else {
+                    null
+                },
+                limit = normalizedLimit,
+                hasMore = rows.size > normalizedLimit
             )
         }
     }
@@ -386,6 +493,31 @@ class CommunityService(
         }
     }
 
+    private fun ensureTopLevelParentComment(connection: Connection, commentId: UUID, postId: UUID) {
+        connection.prepareStatement(
+            """
+            select parent_id
+            from comments
+            where id = ? and post_id = ? and deleted_at is null
+            limit 1
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, commentId)
+            statement.setObject(2, postId)
+            statement.executeQuery().use { result ->
+                if (!result.next()) {
+                    throw ApiException(HttpStatusCode.NotFound, "COMMENT_NOT_FOUND", "评论不存在或已删除")
+                }
+                if (result.getObject("parent_id", UUID::class.java) != null) {
+                    validationError(
+                        "Only replies to top-level comments are supported.",
+                        ErrorCodes.COMMENT_PARENT_NOT_TOP_LEVEL
+                    )
+                }
+            }
+        }
+    }
+
     private fun ensureTargetExists(connection: Connection, targetType: String, targetId: UUID) {
         when (targetType) {
             "post" -> ensurePostExists(connection, targetId)
@@ -432,6 +564,49 @@ class CommunityService(
             statement.setObject(1, id)
             statement.executeQuery().use { it.next() }
         }
+    }
+
+    private fun readCursorRows(result: ResultSet): List<CursorRow> {
+        return result.use {
+            buildList {
+                while (it.next()) {
+                    add(
+                        CursorRow(
+                            id = it.getObject("id", UUID::class.java),
+                            createdAt = it.getObject("created_at", OffsetDateTime::class.java)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun encodeCursor(createdAt: OffsetDateTime, id: UUID): String {
+        val raw = "${createdAt}|$id"
+        return Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(raw.toByteArray(StandardCharsets.UTF_8))
+    }
+
+    private fun decodeCursor(rawCursor: String?): CursorRow? {
+        val raw = rawCursor?.trim().orEmpty()
+        if (raw.isBlank()) return null
+        val decoded = runCatching {
+            String(Base64.getUrlDecoder().decode(raw), StandardCharsets.UTF_8)
+        }.getOrElse {
+            validationError("Cursor is invalid.", ErrorCodes.CURSOR_INVALID)
+        }
+        val parts = decoded.split("|", limit = 2)
+        if (parts.size != 2) {
+            validationError("Cursor is invalid.", ErrorCodes.CURSOR_INVALID)
+        }
+        val createdAt = runCatching { OffsetDateTime.parse(parts[0]) }.getOrElse {
+            validationError("Cursor is invalid.", ErrorCodes.CURSOR_INVALID)
+        }
+        val id = runCatching { UUID.fromString(parts[1]) }.getOrElse {
+            validationError("Cursor is invalid.", ErrorCodes.CURSOR_INVALID)
+        }
+        return CursorRow(id = id, createdAt = createdAt)
     }
 
     private fun ResultSet.toPostDto(images: List<PostImageDto>, likedByMe: Boolean): PostDto {
@@ -497,6 +672,11 @@ class CommunityService(
         }
     }
 }
+
+private data class CursorRow(
+    val id: UUID,
+    val createdAt: OffsetDateTime
+)
 
 private fun java.sql.PreparedStatement.setNullableDouble(index: Int, value: Double?) {
     if (value == null) setNull(index, java.sql.Types.DOUBLE) else setDouble(index, value)

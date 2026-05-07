@@ -206,6 +206,57 @@ class AuthService(
         return CurrentUserResponse(user = user.toDto())
     }
 
+    fun getPublicUserProfile(accessToken: String, rawUserId: String): PublicUserProfileResponse {
+        requireClaims(accessToken)
+        val targetUserId = try {
+            UUID.fromString(rawUserId.trim())
+        } catch (_: IllegalArgumentException) {
+            validationError("User id is invalid.", ErrorCodes.USER_ID_INVALID)
+        }
+
+        return withConnection(database) { connection ->
+            connection.prepareStatement(
+                """
+                select u.id,
+                       p.nickname,
+                       p.avatar_url,
+                       p.bio,
+                       (select count(*) from posts po
+                        where po.author_id = u.id
+                          and po.deleted_at is null
+                          and po.visibility = 'public') as post_count,
+                       (select count(*) from comments c
+                        where c.author_id = u.id
+                          and c.deleted_at is null) as comment_count
+                from users u
+                left join user_profiles p on p.user_id = u.id
+                where u.id = ?
+                  and u.status = 'active'
+                  and u.deletion_status = 'active'
+                  and u.deleted_at is null
+                limit 1
+                """.trimIndent()
+            ).use { statement ->
+                statement.setObject(1, targetUserId)
+                statement.executeQuery().use { result ->
+                    if (!result.next()) {
+                        throw ApiException(HttpStatusCode.NotFound, ErrorCodes.USER_NOT_FOUND, "User does not exist.")
+                    }
+                    PublicUserProfileResponse(
+                        user = PublicUserProfileDto(
+                            id = result.getObject("id", UUID::class.java).toString(),
+                            nickname = result.getString("nickname"),
+                            avatarUrl = result.getString("avatar_url"),
+                            bio = result.getString("bio"),
+                            postCount = result.getLong("post_count"),
+                            commentCount = result.getLong("comment_count")
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun deleteCurrentUser(accessToken: String): DeleteAccountResponse {
         val claims = requireClaims(accessToken)
         return withConnection(database) { connection ->

@@ -122,4 +122,4 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
     }
 }
 
-private const val CURRENT_STAGE = "6.3-privacy-account-deletion"
+private const val CURRENT_STAGE = "6.4-community-cursor-consistency"

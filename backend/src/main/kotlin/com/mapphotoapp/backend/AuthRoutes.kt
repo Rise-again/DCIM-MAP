@@ -115,6 +115,14 @@ fun Route.userRoutes(authService: AuthService) {
             val response = authService.deleteCurrentUser(call.requireBearerToken())
             call.respondApi(data = response.toJsonElement())
         }
+
+        get("/{id}") {
+            val response = authService.getPublicUserProfile(
+                accessToken = call.requireBearerToken(),
+                rawUserId = call.parameters["id"].orEmpty()
+            )
+            call.respondApi(data = response.toJsonElement())
+        }
     }
 }
 

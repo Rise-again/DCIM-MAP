@@ -104,3 +104,11 @@ data class PageResponse<T>(
     val size: Int,
     val hasMore: Boolean
 )
+
+@Serializable
+data class CursorPageResponse<T>(
+    val items: List<T>,
+    val nextCursor: String? = null,
+    val limit: Int,
+    val hasMore: Boolean
+)

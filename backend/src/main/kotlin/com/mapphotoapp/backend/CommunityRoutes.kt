@@ -28,9 +28,21 @@ fun Route.communityRoutes(
 
         get {
             val userId = authService.requireUserId(call.requireBearerToken())
-            val page = call.queryParameters["page"]?.toIntOrNull() ?: 1
-            val size = call.queryParameters["size"]?.toIntOrNull() ?: 20
-            call.respondApi(data = communityService.listPosts(userId, page, size).toJsonElement())
+            val cursor = call.queryParameters["cursor"]
+            val limit = call.queryParameters["limit"]?.toIntOrNull()
+            if (cursor != null || limit != null) {
+                call.respondApi(
+                    data = communityService.listPostsByCursor(
+                        userId = userId,
+                        rawCursor = cursor,
+                        limit = limit ?: 20
+                    ).toJsonElement()
+                )
+            } else {
+                val page = call.queryParameters["page"]?.toIntOrNull() ?: 1
+                val size = call.queryParameters["size"]?.toIntOrNull() ?: 20
+                call.respondApi(data = communityService.listPosts(userId, page, size).toJsonElement())
+            }
         }
 
         get("/{id}") {
@@ -54,9 +66,22 @@ fun Route.communityRoutes(
         get("/{id}/comments") {
             val userId = authService.requireUserId(call.requireBearerToken())
             val postId = call.parameters["id"].toUuidPath("POST_ID_INVALID")
-            val page = call.queryParameters["page"]?.toIntOrNull() ?: 1
-            val size = call.queryParameters["size"]?.toIntOrNull() ?: 20
-            call.respondApi(data = communityService.listComments(userId, postId, page, size).toJsonElement())
+            val cursor = call.queryParameters["cursor"]
+            val limit = call.queryParameters["limit"]?.toIntOrNull()
+            if (cursor != null || limit != null) {
+                call.respondApi(
+                    data = communityService.listCommentsByCursor(
+                        userId = userId,
+                        postId = postId,
+                        rawCursor = cursor,
+                        limit = limit ?: 20
+                    ).toJsonElement()
+                )
+            } else {
+                val page = call.queryParameters["page"]?.toIntOrNull() ?: 1
+                val size = call.queryParameters["size"]?.toIntOrNull() ?: 20
+                call.respondApi(data = communityService.listComments(userId, postId, page, size).toJsonElement())
+            }
         }
 
         post("/{id}/likes") {
@@ -108,6 +133,11 @@ fun Route.communityRoutes(
 
     post("/reports") {
         val userId = authService.requireUserId(call.requireBearerToken())
+        rateLimiter.check(
+            scope = "community:report",
+            key = userId.toString(),
+            rule = InMemoryRateLimiter.Report
+        )
         val request = call.receive<CreateReportRequest>()
         call.respondApi(data = communityService.report(userId, request).toJsonElement())
     }

@@ -93,6 +93,21 @@ data class CurrentUserResponse(
 )
 
 @Serializable
+data class PublicUserProfileDto(
+    val id: String,
+    val nickname: String? = null,
+    val avatarUrl: String? = null,
+    val bio: String? = null,
+    val postCount: Long,
+    val commentCount: Long
+)
+
+@Serializable
+data class PublicUserProfileResponse(
+    val user: PublicUserProfileDto
+)
+
+@Serializable
 data class SessionDto(
     val id: String,
     val deviceName: String? = null,
