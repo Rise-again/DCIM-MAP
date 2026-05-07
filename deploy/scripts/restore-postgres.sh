@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
-  echo "Usage: deploy/scripts/restore-postgres.sh backups/postgres-YYYYmmdd-HHMMSS.sql.gz" >&2
+  echo "Usage: deploy/scripts/restore-postgres.sh backups/postgres-YYYYmmdd-HHMMSS.sql.gz[.enc]" >&2
   exit 1
 fi
 
@@ -31,7 +31,18 @@ else
   DOCKER_COMPOSE=(sudo docker compose)
 fi
 
-gunzip -c "$BACKUP_FILE" | "${DOCKER_COMPOSE[@]}" -f docker-compose.cloud.yml --env-file .env exec -T postgres \
-  sh -c "PGPASSWORD=\"$POSTGRES_PASSWORD\" psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""
+if [[ "$BACKUP_FILE" == *.enc ]]; then
+  if [[ -z "${BACKUP_ENCRYPTION_PASSWORD:-}" ]]; then
+    echo "Missing BACKUP_ENCRYPTION_PASSWORD for encrypted backup restore." >&2
+    exit 1
+  fi
+  openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_PASSWORD -in "$BACKUP_FILE" \
+    | gunzip -c \
+    | "${DOCKER_COMPOSE[@]}" -f docker-compose.cloud.yml --env-file .env exec -T postgres \
+      sh -c "PGPASSWORD=\"$POSTGRES_PASSWORD\" psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""
+else
+  gunzip -c "$BACKUP_FILE" | "${DOCKER_COMPOSE[@]}" -f docker-compose.cloud.yml --env-file .env exec -T postgres \
+    sh -c "PGPASSWORD=\"$POSTGRES_PASSWORD\" psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""
+fi
 
 echo "Restore completed from: $BACKUP_FILE"

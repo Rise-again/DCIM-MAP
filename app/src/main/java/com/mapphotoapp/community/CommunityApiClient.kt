@@ -317,7 +317,7 @@ fun Throwable.communityUserMessage(): String {
             "UPLOAD_TOO_LARGE" -> "图片不能超过 8MB"
             else -> message.ifBlank { "请求失败，请稍后再试" }
         }
-        else -> "无法连接社群服务，请确认电脑后端已启动，并已执行 adb reverse tcp:8080 tcp:8080"
+        else -> "无法连接社群服务，请检查手机网络，或确认后端服务正在运行"
     }
 }
 

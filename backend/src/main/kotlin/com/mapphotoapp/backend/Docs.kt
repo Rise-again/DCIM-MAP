@@ -4,8 +4,8 @@ val openApiYaml = """
 openapi: 3.0.3
 info:
   title: 留迹 Backend API
-  version: 0.6.0
-  description: 账号注册登录管理、社群接口与阶段 6 稳定性加固接口
+  version: 0.6.3
+  description: 账号注册登录管理、社群接口、阶段 6 稳定性加固、设备风控与阶段 6.3 隐私/注销能力
 servers:
   - url: http://localhost:8080
 paths:
@@ -32,6 +32,9 @@ paths:
                 phone:
                   type: string
                   example: '13800138000'
+                deviceId:
+                  type: string
+                  description: Android 端本地生成并长期保存的设备 UUID，用于限流和风控。
       responses:
         '200':
           description: 验证码已生成
@@ -56,6 +59,8 @@ paths:
                   type: string
                 deviceName:
                   type: string
+                deviceId:
+                  type: string
       responses:
         '200':
           description: 注册或登录成功，返回用户和 token
@@ -73,6 +78,8 @@ paths:
               required: [refreshToken]
               properties:
                 refreshToken:
+                  type: string
+                deviceId:
                   type: string
       responses:
         '200':
@@ -134,6 +141,8 @@ paths:
                   type: string
                 deviceName:
                   type: string
+                deviceId:
+                  type: string
       responses:
         '200':
           description: 绑定手机号并登录成功
@@ -145,6 +154,15 @@ paths:
       responses:
         '200':
           description: 返回当前用户
+        '401':
+          description: 未登录或 token 无效
+    delete:
+      summary: 注销当前账号并撤销所有会话
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 账号已注销，资料已脱敏，session 已撤销，清理任务已入队
         '401':
           description: 未登录或 token 无效
   /sessions:
@@ -321,7 +339,7 @@ val apiDocsHtml = """
 </head>
 <body>
   <h1>留迹 Backend API</h1>
-  <p>账号注册登录管理 + 社群接口 + 阶段 6 稳定性加固。本地开发期验证码会返回在 <code>data.devCode</code>，方便验收。</p>
+  <p>账号注册登录管理 + 社群接口 + 阶段 6 稳定性加固 + 阶段 6.3 隐私/注销能力。本地开发期验证码会返回在 <code>data.devCode</code>，方便验收。</p>
 
   <div class="card">
     <h2>基础接口</h2>
@@ -338,7 +356,7 @@ val apiDocsHtml = """
       <li><span class="method">POST</span><code>/auth/logout</code> 撤销当前 Refresh Token。</li>
       <li><span class="method">POST</span><code>/auth/oauth/mock</code> 模拟微信/QQ 授权。</li>
       <li><span class="method">POST</span><code>/auth/oauth/bind-phone</code> 第三方账号绑定手机号并登录。</li>
-      <li><span class="method">GET</span><code>/users/me</code> 使用 Bearer Token 获取当前用户。</li>
+      <li><span class="method">GET / DELETE</span><code>/users/me</code> 获取当前用户或注销当前账号。</li>
       <li><span class="method">GET / DELETE</span><code>/sessions</code> 查看和撤销登录设备 session。</li>
     </ul>
     <p>验证码、手机号登录和模拟第三方登录均已加入基础限流，频繁请求会返回 <code>429</code>。</p>

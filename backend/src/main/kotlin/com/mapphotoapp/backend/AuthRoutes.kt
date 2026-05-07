@@ -15,33 +15,53 @@ fun Route.authRoutes(
     route("/auth") {
         post("/sms/send") {
             val request = call.receive<SendSmsRequest>()
-            rateLimiter.check(
+            val ipAddress = call.clientIpKey()
+            rateLimiter.checkAuthDimensions(
                 scope = "auth:sms",
-                key = "${call.clientIpKey()}:${request.phone.trim()}",
+                ipAddress = ipAddress,
+                phone = request.phone,
+                deviceId = request.deviceId,
                 rule = InMemoryRateLimiter.SmsSend
             )
-            val response = authService.sendSmsCode(request.phone)
+            val response = authService.sendSmsCode(
+                rawPhone = request.phone,
+                rawDeviceId = request.deviceId,
+                ipAddress = ipAddress
+            )
             call.respondApi(data = response.toJsonElement())
         }
 
         post("/phone/login") {
             val request = call.receive<PhoneLoginRequest>()
-            rateLimiter.check(
+            rateLimiter.checkAuthDimensions(
                 scope = "auth:phone-login",
-                key = "${call.clientIpKey()}:${request.phone.trim()}",
+                ipAddress = call.clientIpKey(),
+                phone = request.phone,
+                deviceId = request.deviceId,
                 rule = InMemoryRateLimiter.PhoneLogin
             )
             val response = authService.loginWithPhone(
                 rawPhone = request.phone,
                 code = request.code,
-                deviceName = request.deviceName
+                deviceName = request.deviceName,
+                rawDeviceId = request.deviceId
             )
             call.respondApi(data = response.toJsonElement())
         }
 
         post("/refresh") {
             val request = call.receive<RefreshTokenRequest>()
-            val response = authService.refresh(request.refreshToken)
+            rateLimiter.checkAuthDimensions(
+                scope = "auth:refresh",
+                ipAddress = call.clientIpKey(),
+                phone = null,
+                deviceId = request.deviceId,
+                rule = InMemoryRateLimiter.RefreshToken
+            )
+            val response = authService.refresh(
+                refreshToken = request.refreshToken,
+                rawDeviceId = request.deviceId
+            )
             call.respondApi(data = response.toJsonElement())
         }
 
@@ -64,9 +84,11 @@ fun Route.authRoutes(
 
         post("/oauth/bind-phone") {
             val request = call.receive<OAuthBindPhoneRequest>()
-            rateLimiter.check(
+            rateLimiter.checkAuthDimensions(
                 scope = "auth:oauth-bind",
-                key = "${call.clientIpKey()}:${request.phone.trim()}",
+                ipAddress = call.clientIpKey(),
+                phone = request.phone,
+                deviceId = request.deviceId,
                 rule = InMemoryRateLimiter.PhoneLogin
             )
             val response = authService.bindOAuthPhone(
@@ -74,7 +96,8 @@ fun Route.authRoutes(
                 providerOpenId = request.providerOpenId,
                 rawPhone = request.phone,
                 code = request.code,
-                deviceName = request.deviceName
+                deviceName = request.deviceName,
+                rawDeviceId = request.deviceId
             )
             call.respondApi(data = response.toJsonElement())
         }
@@ -85,6 +108,11 @@ fun Route.userRoutes(authService: AuthService) {
     route("/users") {
         get("/me") {
             val response = authService.getCurrentUser(call.requireBearerToken())
+            call.respondApi(data = response.toJsonElement())
+        }
+
+        delete("/me") {
+            val response = authService.deleteCurrentUser(call.requireBearerToken())
             call.respondApi(data = response.toJsonElement())
         }
     }

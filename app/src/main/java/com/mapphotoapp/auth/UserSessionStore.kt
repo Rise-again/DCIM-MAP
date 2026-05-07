@@ -15,21 +15,26 @@ data class StoredAuthSession(
 )
 
 class UserSessionStore(context: Context) {
+    private val crypto = SessionCrypto()
     private val preferences = context.applicationContext.getSharedPreferences(
         "map_photo_user_session",
         Context.MODE_PRIVATE
     )
+
+    init {
+        clearLegacyPlaintextTokensIfNeeded()
+    }
 
     fun isLoggedIn(): Boolean {
         return getRefreshToken() != null
     }
 
     fun getAccessToken(): String? {
-        return preferences.getString(KEY_ACCESS_TOKEN, null)
+        return getEncryptedString(KEY_ACCESS_TOKEN)
     }
 
     fun getRefreshToken(): String? {
-        return preferences.getString(KEY_REFRESH_TOKEN, null)
+        return getEncryptedString(KEY_REFRESH_TOKEN)
     }
 
     fun getUserId(): String? {
@@ -68,9 +73,9 @@ class UserSessionStore(context: Context) {
             .putString(KEY_PHONE, session.phone)
             .putString(KEY_USER_ID, session.userId)
             .putString(KEY_NICKNAME, session.nickname)
-            .putString(KEY_ACCESS_TOKEN, session.accessToken)
+            .putEncryptedString(KEY_ACCESS_TOKEN, session.accessToken)
             .putLong(KEY_ACCESS_EXPIRES_AT, session.accessTokenExpiresAtMillis)
-            .putString(KEY_REFRESH_TOKEN, session.refreshToken)
+            .putEncryptedString(KEY_REFRESH_TOKEN, session.refreshToken)
             .putLong(KEY_REFRESH_EXPIRES_AT, session.refreshTokenExpiresAtMillis)
             .apply()
     }
@@ -83,15 +88,38 @@ class UserSessionStore(context: Context) {
     ) {
         preferences.edit()
             .putBoolean(KEY_LOGGED_IN, true)
-            .putString(KEY_ACCESS_TOKEN, accessToken)
+            .putEncryptedString(KEY_ACCESS_TOKEN, accessToken)
             .putLong(KEY_ACCESS_EXPIRES_AT, accessTokenExpiresAtMillis)
-            .putString(KEY_REFRESH_TOKEN, refreshToken)
+            .putEncryptedString(KEY_REFRESH_TOKEN, refreshToken)
             .putLong(KEY_REFRESH_EXPIRES_AT, refreshTokenExpiresAtMillis)
             .apply()
     }
 
     fun clearSession() {
         preferences.edit().clear().apply()
+    }
+
+    private fun clearLegacyPlaintextTokensIfNeeded() {
+        val accessToken = preferences.getString(KEY_ACCESS_TOKEN, null)
+        val refreshToken = preferences.getString(KEY_REFRESH_TOKEN, null)
+        val hasInvalidAccessToken = accessToken != null && crypto.decrypt(accessToken) == null
+        val hasInvalidRefreshToken = refreshToken != null && crypto.decrypt(refreshToken) == null
+
+        if (hasInvalidAccessToken || hasInvalidRefreshToken) {
+            clearSession()
+        }
+    }
+
+    private fun getEncryptedString(key: String): String? {
+        val encrypted = preferences.getString(key, null) ?: return null
+        return crypto.decrypt(encrypted)
+    }
+
+    private fun android.content.SharedPreferences.Editor.putEncryptedString(
+        key: String,
+        value: String
+    ): android.content.SharedPreferences.Editor {
+        return putString(key, crypto.encrypt(value))
     }
 
     companion object {

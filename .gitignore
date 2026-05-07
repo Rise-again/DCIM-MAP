@@ -6,6 +6,7 @@
 /.env
 /deploy_artifacts/
 docs/rendered_plan*/
+docs/rendered_*/
 docs/~$*.docx
 /.idea/caches/
 /.idea/libraries/

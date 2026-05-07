@@ -108,7 +108,7 @@ object Security {
             throw invalidToken()
         }
         if (payload.exp <= Instant.now().epochSecond) {
-            throw ApiException(HttpStatusCode.Unauthorized, "AUTH_TOKEN_EXPIRED", "Login token has expired.")
+            throw ApiException(HttpStatusCode.Unauthorized, ErrorCodes.AUTH_TOKEN_EXPIRED, "Login token has expired.")
         }
 
         val userId = payload.userId ?: payload.sub ?: throw invalidToken()
@@ -140,6 +140,6 @@ object Security {
     }
 
     private fun invalidToken(): ApiException {
-        return ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "Login token is invalid.")
+        return ApiException(HttpStatusCode.Unauthorized, ErrorCodes.AUTH_INVALID_TOKEN, "Login token is invalid.")
     }
 }

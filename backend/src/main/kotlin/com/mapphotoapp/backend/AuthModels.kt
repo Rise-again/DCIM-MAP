@@ -4,7 +4,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class SendSmsRequest(
-    val phone: String
+    val phone: String,
+    val deviceId: String? = null
 )
 
 @Serializable
@@ -19,12 +20,14 @@ data class SendSmsResponse(
 data class PhoneLoginRequest(
     val phone: String,
     val code: String,
-    val deviceName: String? = null
+    val deviceName: String? = null,
+    val deviceId: String? = null
 )
 
 @Serializable
 data class RefreshTokenRequest(
-    val refreshToken: String
+    val refreshToken: String,
+    val deviceId: String? = null
 )
 
 @Serializable
@@ -43,7 +46,8 @@ data class OAuthBindPhoneRequest(
     val providerOpenId: String,
     val phone: String,
     val code: String,
-    val deviceName: String? = null
+    val deviceName: String? = null,
+    val deviceId: String? = null
 )
 
 @Serializable
@@ -92,6 +96,7 @@ data class CurrentUserResponse(
 data class SessionDto(
     val id: String,
     val deviceName: String? = null,
+    val deviceId: String? = null,
     val createdAt: String,
     val lastRefreshedAt: String? = null,
     val expiresAt: String,
@@ -107,4 +112,11 @@ data class SessionsResponse(
 @Serializable
 data class DeleteSessionResponse(
     val revoked: Boolean
+)
+
+@Serializable
+data class DeleteAccountResponse(
+    val deleted: Boolean,
+    val revokedSessions: Int,
+    val queuedCleanupObjects: Int
 )

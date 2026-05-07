@@ -57,12 +57,14 @@ chmod +x deploy/scripts/*.sh
 deploy/scripts/backup-postgres.sh
 ```
 
-备份文件会保存在 `backups/` 目录。
+备份文件会保存在 `backups/` 目录。若 `.env` 中设置了 `BACKUP_ENCRYPTION_PASSWORD`，备份会保存为加密的 `.sql.gz.enc` 文件。
 
 恢复数据库：
 
 ```bash
 deploy/scripts/restore-postgres.sh backups/postgres-YYYYmmdd-HHMMSS.sql.gz
+# 加密备份：
+deploy/scripts/restore-postgres.sh backups/postgres-YYYYmmdd-HHMMSS.sql.gz.enc
 ```
 
 恢复会覆盖当前数据库内容，只在明确需要回滚或演练时执行。

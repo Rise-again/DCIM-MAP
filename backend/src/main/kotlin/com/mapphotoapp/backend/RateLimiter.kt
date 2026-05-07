@@ -1,6 +1,7 @@
 package com.mapphotoapp.backend
 
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.plugins.origin
 import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
 
@@ -38,6 +39,18 @@ class InMemoryRateLimiter(
         }
     }
 
+    fun checkAuthDimensions(
+        scope: String,
+        ipAddress: String,
+        phone: String?,
+        deviceId: String?,
+        rule: RateLimitRule
+    ) {
+        check(scope, "ip:$ipAddress", rule)
+        phone?.trim()?.takeIf { it.isNotBlank() }?.let { check(scope, "phone:$it", rule) }
+        deviceId?.trim()?.takeIf { it.isNotBlank() }?.let { check(scope, "device:$it", rule) }
+    }
+
     private fun cleanup(now: Long) {
         buckets.entries.removeIf { (_, bucket) -> now - bucket.windowStartedAt > CLEANUP_AFTER_MILLIS }
     }
@@ -54,44 +67,50 @@ class InMemoryRateLimiter(
         val SmsSend = RateLimitRule(
             maxRequests = 5,
             windowMillis = 10 * 60 * 1000L,
-            message = "验证码请求过于频繁，请稍后再试",
-            code = "SMS_RATE_LIMITED"
+            message = "Verification code was requested too frequently.",
+            code = ErrorCodes.SMS_RATE_LIMITED
         )
         val PhoneLogin = RateLimitRule(
             maxRequests = 10,
             windowMillis = 10 * 60 * 1000L,
-            message = "登录尝试过于频繁，请稍后再试",
-            code = "LOGIN_RATE_LIMITED"
+            message = "Login was attempted too frequently.",
+            code = ErrorCodes.LOGIN_RATE_LIMITED
+        )
+        val RefreshToken = RateLimitRule(
+            maxRequests = 30,
+            windowMillis = 10 * 60 * 1000L,
+            message = "Refresh token was used too frequently.",
+            code = ErrorCodes.AUTH_REFRESH_RATE_LIMITED
         )
         val CreatePost = RateLimitRule(
             maxRequests = 12,
             windowMillis = 10 * 60 * 1000L,
-            message = "发帖过于频繁，请稍后再试",
-            code = "POST_RATE_LIMITED"
+            message = "Post creation was requested too frequently.",
+            code = ErrorCodes.POST_RATE_LIMITED
         )
         val CreateComment = RateLimitRule(
             maxRequests = 30,
             windowMillis = 10 * 60 * 1000L,
-            message = "评论过于频繁，请稍后再试",
-            code = "COMMENT_RATE_LIMITED"
+            message = "Comment creation was requested too frequently.",
+            code = ErrorCodes.COMMENT_RATE_LIMITED
         )
         val Like = RateLimitRule(
             maxRequests = 120,
             windowMillis = 60 * 1000L,
-            message = "点赞操作过于频繁，请稍后再试",
-            code = "LIKE_RATE_LIMITED"
+            message = "Like action was requested too frequently.",
+            code = ErrorCodes.LIKE_RATE_LIMITED
         )
         val ImageUpload = RateLimitRule(
             maxRequests = 20,
             windowMillis = 10 * 60 * 1000L,
-            message = "图片上传过于频繁，请稍后再试",
-            code = "UPLOAD_RATE_LIMITED"
+            message = "Image upload was requested too frequently.",
+            code = ErrorCodes.UPLOAD_RATE_LIMITED
         )
         val OAuthMock = RateLimitRule(
             maxRequests = 30,
             windowMillis = 10 * 60 * 1000L,
-            message = "第三方登录请求过于频繁，请稍后再试",
-            code = "OAUTH_RATE_LIMITED"
+            message = "OAuth login was requested too frequently.",
+            code = ErrorCodes.OAUTH_RATE_LIMITED
         )
     }
 }
@@ -103,5 +122,6 @@ fun ApplicationCall.clientIpKey(): String {
         ?.trim()
         ?.takeIf { it.isNotBlank() }
         ?: request.headers["X-Real-IP"]?.trim()?.takeIf { it.isNotBlank() }
+        ?: request.origin.remoteHost.takeIf { it.isNotBlank() }
         ?: "unknown-client"
 }

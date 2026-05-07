@@ -46,6 +46,28 @@ class RateLimiterTest {
 
         limiter.check("test", "user-1", rule)
     }
+
+    @Test
+    fun `checks auth requests by device id as a separate dimension`() {
+        val clock = MutableClock(Instant.parse("2026-05-03T00:00:00Z"))
+        val limiter = InMemoryRateLimiter(clock)
+        val rule = RateLimitRule(
+            maxRequests = 2,
+            windowMillis = 60_000L,
+            message = "too many",
+            code = "RATE_LIMITED_TEST"
+        )
+
+        limiter.checkAuthDimensions("auth", "10.0.0.1", "13900000001", "device-a", rule)
+        limiter.checkAuthDimensions("auth", "10.0.0.2", "13900000002", "device-a", rule)
+
+        val error = assertFailsWith<ApiException> {
+            limiter.checkAuthDimensions("auth", "10.0.0.3", "13900000003", "device-a", rule)
+        }
+
+        assertEquals(HttpStatusCode.TooManyRequests, error.status)
+        assertEquals("RATE_LIMITED_TEST", error.code)
+    }
 }
 
 private class MutableClock(

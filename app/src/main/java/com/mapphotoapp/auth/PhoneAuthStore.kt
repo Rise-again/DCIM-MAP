@@ -34,12 +34,15 @@ class PhoneAuthStore(
 ) {
     private val appContext = context.applicationContext
     private val baseUrl = appContext.getString(R.string.backend_base_url).trimEnd('/')
+    private val deviceIdStore = DeviceIdStore(appContext)
 
     suspend fun sendVerificationCode(phone: String): PhoneAuthResult {
         return callAsResult {
             val response = postJson(
                 path = "/auth/sms/send",
-                body = JSONObject().put("phone", phone)
+                body = JSONObject()
+                    .put("phone", phone)
+                    .put("deviceId", deviceIdStore.getOrCreateDeviceId())
             )
             val devCode = response.data.getString("devCode")
             PhoneAuthResult(true, "验证码：$devCode（开发阶段后端返回）")
@@ -54,6 +57,7 @@ class PhoneAuthStore(
                     .put("phone", phone)
                     .put("code", code)
                     .put("deviceName", "android-local")
+                    .put("deviceId", deviceIdStore.getOrCreateDeviceId())
             )
             saveAuthResponse(response.data, loginType = "phone", socialPlatform = null)
             PhoneAuthResult(true, "登录成功")
@@ -100,6 +104,7 @@ class PhoneAuthStore(
                     .put("phone", phone)
                     .put("code", code)
                     .put("deviceName", "android-${session.platform}")
+                    .put("deviceId", deviceIdStore.getOrCreateDeviceId())
             )
             saveAuthResponse(response.data, loginType = "social", socialPlatform = session.platformLabel)
             PhoneAuthResult(true, "${session.platformLabel}账号已绑定手机号")
@@ -147,11 +152,23 @@ class PhoneAuthStore(
         sessionStore.clearSession()
     }
 
+    suspend fun deleteAccount(): PhoneAuthResult {
+        val accessToken = sessionStore.getAccessToken()
+            ?: return PhoneAuthResult(false, "请先登录")
+        return callAsResult {
+            deleteJson(path = "/users/me", accessToken = accessToken)
+            sessionStore.clearSession()
+            PhoneAuthResult(true, "账号已注销")
+        }
+    }
+
     private suspend fun refreshWithToken(refreshToken: String): Boolean {
         return try {
             val response = postJson(
                 path = "/auth/refresh",
-                body = JSONObject().put("refreshToken", refreshToken)
+                body = JSONObject()
+                    .put("refreshToken", refreshToken)
+                    .put("deviceId", deviceIdStore.getOrCreateDeviceId())
             )
             val data = response.data
             val now = System.currentTimeMillis()
@@ -211,6 +228,10 @@ class PhoneAuthStore(
 
     private suspend fun getJson(path: String, accessToken: String): ApiEnvelope {
         return requestJson(method = "GET", path = path, body = null, accessToken = accessToken)
+    }
+
+    private suspend fun deleteJson(path: String, accessToken: String): ApiEnvelope {
+        return requestJson(method = "DELETE", path = path, body = null, accessToken = accessToken)
     }
 
     private suspend fun requestJson(
@@ -280,13 +301,21 @@ class PhoneAuthStore(
             "CODE_INVALID" -> "验证码不正确"
             "CODE_EXPIRED" -> "验证码已过期，请重新获取"
             "AUTH_INVALID_REFRESH_TOKEN", "AUTH_INVALID_TOKEN", "AUTH_TOKEN_EXPIRED" -> "登录状态已失效，请重新登录"
+            "USER_DELETED" -> "账号已注销或不可用"
             "OAUTH_PLATFORM_INVALID" -> "暂不支持该第三方登录方式"
             else -> message.ifBlank { "请求失败，请稍后再试" }
         }
     }
 
     private fun networkErrorMessage(): String {
-        return "无法连接账号服务，请确认电脑后端已启动，并已执行 adb reverse tcp:8080 tcp:8080"
+        val isLocalBackend = baseUrl.contains("localhost") ||
+            baseUrl.contains("127.0.0.1") ||
+            baseUrl.contains("10.0.2.2")
+        return if (isLocalBackend) {
+            "无法连接账号服务，请确认电脑后端已启动，并已执行 adb reverse tcp:8080 tcp:8080"
+        } else {
+            "无法连接云端账号服务，请检查手机网络，或确认云服务器后端正在运行"
+        }
     }
 }
 

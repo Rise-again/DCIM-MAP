@@ -15,8 +15,9 @@ class AuthService(
     private val phonePattern = Regex("^1[3-9]\\d{9}$")
     private val allowedProviders = setOf("wechat", "qq")
 
-    fun sendSmsCode(rawPhone: String): SendSmsResponse {
+    fun sendSmsCode(rawPhone: String, rawDeviceId: String?, ipAddress: String): SendSmsResponse {
         val phone = normalizePhone(rawPhone)
+        val deviceId = normalizeDeviceId(rawDeviceId)
         val purpose = "login"
         val now = OffsetDateTime.now(ZoneOffset.UTC)
         val code = Security.generateSmsCode()
@@ -28,14 +29,16 @@ class AuthService(
                 ensureSmsNotTooFrequent(connection, phone, purpose, now)
                 connection.prepareStatement(
                     """
-                    insert into phone_verification_codes(phone, code_hash, purpose, expires_at)
-                    values (?, ?, ?, ?)
+                    insert into phone_verification_codes(phone, code_hash, purpose, expires_at, device_id, ip_address)
+                    values (?, ?, ?, ?, ?, ?)
                     """.trimIndent()
                 ).use { statement ->
                     statement.setString(1, phone)
                     statement.setString(2, codeHash)
                     statement.setString(3, purpose)
                     statement.setObject(4, expiresAt)
+                    statement.setString(5, deviceId)
+                    statement.setString(6, ipAddress.take(64))
                     statement.executeUpdate()
                 }
             }
@@ -50,15 +53,17 @@ class AuthService(
         )
     }
 
-    fun loginWithPhone(rawPhone: String, code: String, deviceName: String?): AuthTokenResponse {
+    fun loginWithPhone(rawPhone: String, code: String, deviceName: String?, rawDeviceId: String?): AuthTokenResponse {
         val phone = normalizePhone(rawPhone)
+        val deviceId = normalizeDeviceId(rawDeviceId)
         requireCode(code)
 
         return withConnection(database) { connection ->
             connection.inTransaction {
-                consumeSmsCode(connection, phone, "login", code)
+                val codeId = consumeSmsCode(connection, phone, "login", code)
                 val user = createOrGetUserByPhone(connection, phone)
-                createTokenResponse(connection, user, deviceName)
+                attachVerificationCodeUser(connection, codeId, user.id)
+                createTokenResponse(connection, user, deviceName, deviceId)
             }
         }
     }
@@ -79,30 +84,34 @@ class AuthService(
         providerOpenId: String,
         rawPhone: String,
         code: String,
-        deviceName: String?
+        deviceName: String?,
+        rawDeviceId: String?
     ): AuthTokenResponse {
         val platform = normalizeProvider(rawPlatform)
+        val deviceId = normalizeDeviceId(rawDeviceId)
         val openId = providerOpenId.trim()
         if (openId.isBlank()) {
-            validationError("Third-party account id is required.", "OAUTH_OPEN_ID_REQUIRED")
+            validationError("Third-party account id is required.", ErrorCodes.OAUTH_OPEN_ID_REQUIRED)
         }
         val phone = normalizePhone(rawPhone)
         requireCode(code)
 
         return withConnection(database) { connection ->
             connection.inTransaction {
-                consumeSmsCode(connection, phone, "login", code)
+                val codeId = consumeSmsCode(connection, phone, "login", code)
                 val user = createOrGetUserByPhone(connection, phone)
+                attachVerificationCodeUser(connection, codeId, user.id)
                 bindOAuthAccount(connection, user.id, platform, openId)
-                createTokenResponse(connection, user, deviceName)
+                createTokenResponse(connection, user, deviceName, deviceId)
             }
         }
     }
 
-    fun refresh(refreshToken: String): RefreshTokenResponse {
+    fun refresh(refreshToken: String, rawDeviceId: String?): RefreshTokenResponse {
         if (refreshToken.isBlank()) {
-            unauthorized("Refresh token is required.", "AUTH_INVALID_REFRESH_TOKEN")
+            unauthorized("Refresh token is required.", ErrorCodes.AUTH_INVALID_REFRESH_TOKEN)
         }
+        val deviceId = normalizeDeviceId(rawDeviceId)
         val refreshTokenHash = Security.hashValue(refreshToken)
         val now = OffsetDateTime.now(ZoneOffset.UTC)
 
@@ -112,10 +121,10 @@ class AuthService(
 
                 if (tokenRecord != null && tokenRecord.status != REFRESH_STATUS_ACTIVE) {
                     markRefreshTokenReused(connection, refreshTokenHash)
-                    revokeAllSessions(connection, tokenRecord.userId)
+                    revokeAllSessions(connection, tokenRecord.userId, markReuseDetected = true)
                     throw ApiException(
                         HttpStatusCode.Unauthorized,
-                        "AUTH_INVALID_REFRESH_TOKEN",
+                        ErrorCodes.AUTH_INVALID_REFRESH_TOKEN,
                         "Login state has expired. Please sign in again."
                     )
                 }
@@ -131,7 +140,7 @@ class AuthService(
                     }
                     throw ApiException(
                         HttpStatusCode.Unauthorized,
-                        "AUTH_INVALID_REFRESH_TOKEN",
+                        ErrorCodes.AUTH_INVALID_REFRESH_TOKEN,
                         "Login state has expired. Please sign in again."
                     )
                 }
@@ -145,7 +154,8 @@ class AuthService(
                     oldTokenHash = refreshTokenHash,
                     newTokenHash = newRefreshTokenHash,
                     session = session,
-                    refreshExpiresAt = refreshExpiresAt
+                    refreshExpiresAt = refreshExpiresAt,
+                    deviceId = deviceId
                 )
 
                 val (accessToken, accessExpiresIn) = Security.issueAccessToken(session.userId, session.id, auth)
@@ -196,6 +206,41 @@ class AuthService(
         return CurrentUserResponse(user = user.toDto())
     }
 
+    fun deleteCurrentUser(accessToken: String): DeleteAccountResponse {
+        val claims = requireClaims(accessToken)
+        return withConnection(database) { connection ->
+            connection.inTransaction {
+                val queuedObjects = queueUserCleanupObjects(connection, claims.userId)
+                markUserContentDeleted(connection, claims.userId)
+                anonymizeUserProfile(connection, claims.userId)
+                anonymizeOAuthAccounts(connection, claims.userId)
+                val revokedSessions = revokeAllSessions(connection, claims.userId)
+
+                connection.prepareStatement(
+                    """
+                    update users
+                    set phone = null,
+                        status = 'deleted',
+                        deletion_status = 'deleted',
+                        deleted_at = coalesce(deleted_at, now()),
+                        deleted_reason = 'user_requested',
+                        updated_at = now()
+                    where id = ?
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setObject(1, claims.userId)
+                    statement.executeUpdate()
+                }
+
+                DeleteAccountResponse(
+                    deleted = true,
+                    revokedSessions = revokedSessions,
+                    queuedCleanupObjects = queuedObjects
+                )
+            }
+        }
+    }
+
     fun requireUserId(accessToken: String): UUID {
         return requireClaims(accessToken).userId
     }
@@ -205,7 +250,7 @@ class AuthService(
         val sessions = withConnection(database) { connection ->
             connection.prepareStatement(
                 """
-                select id, device_name, created_at, last_refreshed_at, expires_at, revoked_at
+                select id, device_name, device_id, created_at, last_refreshed_at, expires_at, revoked_at
                 from user_sessions
                 where user_id = ?
                 order by created_at desc
@@ -219,6 +264,7 @@ class AuthService(
                         items += SessionDto(
                             id = id.toString(),
                             deviceName = result.getString("device_name"),
+                            deviceId = result.getString("device_id"),
                             createdAt = result.getObject("created_at", OffsetDateTime::class.java).toString(),
                             lastRefreshedAt = result.getObject("last_refreshed_at", OffsetDateTime::class.java)?.toString(),
                             expiresAt = result.getObject("expires_at", OffsetDateTime::class.java).toString(),
@@ -238,7 +284,7 @@ class AuthService(
         val sessionId = try {
             UUID.fromString(rawSessionId)
         } catch (_: IllegalArgumentException) {
-            validationError("Session id is invalid.", "SESSION_ID_INVALID")
+            validationError("Session id is invalid.", ErrorCodes.SESSION_ID_INVALID)
         }
 
         val updatedRows = withConnection(database) { connection ->
@@ -282,7 +328,7 @@ class AuthService(
     private fun normalizePhone(rawPhone: String): String {
         val phone = rawPhone.trim()
         if (!phonePattern.matches(phone)) {
-            validationError("Phone number format is invalid.", "PHONE_INVALID")
+            validationError("Phone number format is invalid.", ErrorCodes.PHONE_INVALID)
         }
         return phone
     }
@@ -290,14 +336,21 @@ class AuthService(
     private fun normalizeProvider(rawProvider: String): String {
         val provider = rawProvider.trim().lowercase()
         if (provider !in allowedProviders) {
-            validationError("OAuth platform must be wechat or qq.", "OAUTH_PLATFORM_INVALID")
+            validationError("OAuth platform must be wechat or qq.", ErrorCodes.OAUTH_PLATFORM_INVALID)
         }
         return provider
     }
 
+    private fun normalizeDeviceId(rawDeviceId: String?): String? {
+        return rawDeviceId
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?.take(128)
+    }
+
     private fun requireCode(code: String) {
         if (!Regex("^\\d{6}$").matches(code.trim())) {
-            validationError("Verification code must be 6 digits.", "CODE_REQUIRED")
+            validationError("Verification code must be 6 digits.", ErrorCodes.CODE_REQUIRED)
         }
     }
 
@@ -324,7 +377,7 @@ class AuthService(
                     if (createdAt.plusSeconds(auth.smsCooldownSeconds).isAfter(now)) {
                         throw ApiException(
                             HttpStatusCode.TooManyRequests,
-                            "SMS_TOO_FREQUENT",
+                            ErrorCodes.SMS_TOO_FREQUENT,
                             "Verification code was requested too frequently. Please try again later."
                         )
                     }
@@ -338,7 +391,7 @@ class AuthService(
         phone: String,
         purpose: String,
         code: String
-    ) {
+    ): UUID {
         val latestCode = connection.prepareStatement(
             """
             select id, code_hash, expires_at
@@ -361,15 +414,15 @@ class AuthService(
                     )
                 }
             }
-        } ?: throw ApiException(HttpStatusCode.BadRequest, "CODE_INVALID", "Verification code is invalid or expired.")
+        } ?: throw ApiException(HttpStatusCode.BadRequest, ErrorCodes.CODE_INVALID, "Verification code is invalid or expired.")
 
         if (latestCode.expiresAt.isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
-            throw ApiException(HttpStatusCode.BadRequest, "CODE_EXPIRED", "Verification code has expired.")
+            throw ApiException(HttpStatusCode.BadRequest, ErrorCodes.CODE_EXPIRED, "Verification code has expired.")
         }
 
         val expectedHash = Security.hashSmsCode(phone, purpose, code.trim(), auth.jwtSecret)
         if (latestCode.codeHash != expectedHash) {
-            throw ApiException(HttpStatusCode.BadRequest, "CODE_INVALID", "Verification code is invalid.")
+            throw ApiException(HttpStatusCode.BadRequest, ErrorCodes.CODE_INVALID, "Verification code is invalid.")
         }
 
         connection.prepareStatement(
@@ -378,22 +431,71 @@ class AuthService(
             statement.setObject(1, latestCode.id)
             statement.executeUpdate()
         }
+        return latestCode.id
+    }
+
+    private fun attachVerificationCodeUser(connection: Connection, codeId: UUID, userId: UUID) {
+        connection.prepareStatement(
+            "update phone_verification_codes set user_id = ? where id = ?"
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.setObject(2, codeId)
+            statement.executeUpdate()
+        }
     }
 
     private fun createOrGetUserByPhone(connection: Connection, phone: String): UserRecord {
-        val userId = connection.prepareStatement(
+        val phoneHash = Security.hashValue(phone)
+        val insertedUserId = connection.prepareStatement(
             """
-            insert into users(phone, status)
-            values (?, 'active')
-            on conflict(phone) do update set updated_at = now()
+            insert into users(phone, phone_hash, status, deletion_status)
+            values (?, ?, 'active', 'active')
+            on conflict do nothing
             returning id
             """.trimIndent()
         ).use { statement ->
             statement.setString(1, phone)
+            statement.setString(2, phoneHash)
             statement.executeQuery().use { result ->
-                result.next()
+                if (result.next()) result.getObject("id", UUID::class.java) else null
+            }
+        }
+
+        val userId = insertedUserId ?: connection.prepareStatement(
+            """
+            select id
+            from users
+            where phone_hash = ?
+              and status = 'active'
+              and deletion_status = 'active'
+              and deleted_at is null
+            limit 1
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, phoneHash)
+            statement.executeQuery().use { result ->
+                if (!result.next()) {
+                    throw ApiException(
+                        HttpStatusCode.Conflict,
+                        ErrorCodes.USER_DELETED,
+                        "This phone number is not available right now."
+                    )
+                }
                 result.getObject("id", UUID::class.java)
             }
+        }
+
+        connection.prepareStatement(
+            """
+            update users
+            set phone = ?, phone_hash = ?, updated_at = now()
+            where id = ? and deletion_status = 'active'
+            """.trimIndent()
+        ).use { statement ->
+            statement.setString(1, phone)
+            statement.setString(2, phoneHash)
+            statement.setObject(3, userId)
+            statement.executeUpdate()
         }
 
         val nickname = "liujimap-${phone.takeLast(4)}"
@@ -435,7 +537,8 @@ class AuthService(
     private fun createTokenResponse(
         connection: Connection,
         user: UserRecord,
-        deviceName: String?
+        deviceName: String?,
+        deviceId: String?
     ): AuthTokenResponse {
         val refreshToken = Security.generateRefreshToken()
         val refreshTokenHash = Security.hashValue(refreshToken)
@@ -443,15 +546,16 @@ class AuthService(
 
         val sessionId = connection.prepareStatement(
             """
-            insert into user_sessions(user_id, refresh_token_hash, device_name, expires_at)
-            values (?, ?, ?, ?)
+            insert into user_sessions(user_id, refresh_token_hash, device_name, device_id, expires_at)
+            values (?, ?, ?, ?, ?)
             returning id
             """.trimIndent()
         ).use { statement ->
             statement.setObject(1, user.id)
             statement.setString(2, refreshTokenHash)
             statement.setString(3, deviceName?.take(120))
-            statement.setObject(4, refreshExpiresAt)
+            statement.setString(4, deviceId)
+            statement.setObject(5, refreshExpiresAt)
             statement.executeQuery().use { result ->
                 result.next()
                 result.getObject("id", UUID::class.java)
@@ -475,18 +579,24 @@ class AuthService(
         oldTokenHash: String,
         newTokenHash: String,
         session: SessionRecord,
-        refreshExpiresAt: OffsetDateTime
+        refreshExpiresAt: OffsetDateTime,
+        deviceId: String?
     ) {
         connection.prepareStatement(
             """
             update user_sessions
-            set refresh_token_hash = ?, expires_at = ?, last_refreshed_at = now(), updated_at = now()
+            set refresh_token_hash = ?,
+                expires_at = ?,
+                last_refreshed_at = now(),
+                device_id = coalesce(?, device_id),
+                updated_at = now()
             where id = ?
             """.trimIndent()
         ).use { statement ->
             statement.setString(1, newTokenHash)
             statement.setObject(2, refreshExpiresAt)
-            statement.setObject(3, session.id)
+            statement.setString(3, deviceId)
+            statement.setObject(4, session.id)
             statement.executeUpdate()
         }
 
@@ -635,17 +745,25 @@ class AuthService(
         }
     }
 
-    private fun revokeAllSessions(connection: Connection, userId: UUID) {
-        connection.prepareStatement(
+    private fun revokeAllSessions(
+        connection: Connection,
+        userId: UUID,
+        markReuseDetected: Boolean = false
+    ): Int {
+        val revokedSessions = connection.prepareStatement(
             """
             update user_sessions
             set revoked_at = coalesce(revoked_at, now()),
-                reuse_detected_at = coalesce(reuse_detected_at, now()),
+                reuse_detected_at = case
+                    when ? then coalesce(reuse_detected_at, now())
+                    else reuse_detected_at
+                end,
                 updated_at = now()
             where user_id = ?
             """.trimIndent()
         ).use { statement ->
-            statement.setObject(1, userId)
+            statement.setBoolean(1, markReuseDetected)
+            statement.setObject(2, userId)
             statement.executeUpdate()
         }
 
@@ -659,14 +777,23 @@ class AuthService(
             statement.setObject(1, userId)
             statement.executeUpdate()
         }
+
+        return revokedSessions
     }
 
     private fun ensureSessionStillActive(connection: Connection, sessionId: UUID, userId: UUID) {
         connection.prepareStatement(
             """
             select 1
-            from user_sessions
-            where id = ? and user_id = ? and revoked_at is null and expires_at > now()
+            from user_sessions s
+            join users u on u.id = s.user_id
+            where s.id = ?
+              and s.user_id = ?
+              and s.revoked_at is null
+              and s.expires_at > now()
+              and u.status = 'active'
+              and u.deletion_status = 'active'
+              and u.deleted_at is null
             limit 1
             """.trimIndent()
         ).use { statement ->
@@ -674,7 +801,7 @@ class AuthService(
             statement.setObject(2, userId)
             statement.executeQuery().use { result ->
                 if (!result.next()) {
-                    throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "Login state has expired.")
+                    throw ApiException(HttpStatusCode.Unauthorized, ErrorCodes.AUTH_INVALID_TOKEN, "Login state has expired.")
                 }
             }
         }
@@ -686,14 +813,17 @@ class AuthService(
             select u.id, u.phone, p.nickname
             from users u
             left join user_profiles p on p.user_id = u.id
-            where u.id = ? and u.status = 'active'
+            where u.id = ?
+              and u.status = 'active'
+              and u.deletion_status = 'active'
+              and u.deleted_at is null
             limit 1
             """.trimIndent()
         ).use { statement ->
             statement.setObject(1, userId)
             statement.executeQuery().use { result ->
                 if (!result.next()) {
-                    throw ApiException(HttpStatusCode.Unauthorized, "AUTH_INVALID_TOKEN", "User does not exist or is disabled.")
+                    throw ApiException(HttpStatusCode.Unauthorized, ErrorCodes.AUTH_INVALID_TOKEN, "User does not exist or is disabled.")
                 }
                 UserRecord(
                     id = result.getObject("id", UUID::class.java),
@@ -701,6 +831,109 @@ class AuthService(
                     nickname = result.getString("nickname")
                 )
             }
+        }
+    }
+
+    private fun queueUserCleanupObjects(connection: Connection, userId: UUID): Int {
+        val profileObjects = connection.prepareStatement(
+            """
+            insert into user_data_cleanup_tasks(user_id, object_url, object_kind)
+            select user_id, avatar_url, 'avatar'
+            from user_profiles
+            where user_id = ? and avatar_url is not null and avatar_url <> ''
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
+        }
+
+        val postImageObjects = connection.prepareStatement(
+            """
+            insert into user_data_cleanup_tasks(user_id, object_url, object_kind)
+            select p.author_id, pi.url, 'post_image'
+            from posts p
+            join post_images pi on pi.post_id = p.id
+            where p.author_id = ? and pi.url is not null and pi.url <> ''
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
+        }
+
+        return profileObjects + postImageObjects
+    }
+
+    private fun markUserContentDeleted(connection: Connection, userId: UUID) {
+        connection.prepareStatement(
+            """
+            update post_images
+            set deleted_at = coalesce(deleted_at, now())
+            where post_id in (select id from posts where author_id = ?)
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
+        }
+
+        connection.prepareStatement(
+            """
+            update posts
+            set deleted_at = coalesce(deleted_at, now()), updated_at = now()
+            where author_id = ? and deleted_at is null
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
+        }
+
+        connection.prepareStatement(
+            """
+            update comments
+            set deleted_at = coalesce(deleted_at, now()), updated_at = now()
+            where author_id = ? and deleted_at is null
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
+        }
+
+        connection.prepareStatement(
+            "delete from likes where user_id = ?"
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
+        }
+    }
+
+    private fun anonymizeUserProfile(connection: Connection, userId: UUID) {
+        connection.prepareStatement(
+            """
+            update user_profiles
+            set nickname = 'deleted-user',
+                avatar_url = null,
+                bio = null,
+                deleted_at = coalesce(deleted_at, now()),
+                updated_at = now()
+            where user_id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
+        }
+    }
+
+    private fun anonymizeOAuthAccounts(connection: Connection, userId: UUID) {
+        connection.prepareStatement(
+            """
+            update oauth_accounts
+            set provider_open_id = provider || ':deleted:' || id::text,
+                union_id = null,
+                deleted_at = coalesce(deleted_at, now())
+            where user_id = ?
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.executeUpdate()
         }
     }
 

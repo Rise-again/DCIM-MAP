@@ -36,7 +36,7 @@ data class ApiResponse(
 
 suspend fun ApplicationCall.respondApi(
     status: HttpStatusCode = HttpStatusCode.OK,
-    code: String = "OK",
+    code: String = ErrorCodes.OK,
     message: String = "success",
     data: JsonElement?
 ) {
@@ -56,15 +56,15 @@ suspend fun ApplicationCall.respondApi(
 
 inline fun <reified T> T.toJsonElement(): JsonElement = jsonCodec.encodeToJsonElement(this)
 
-fun validationError(message: String, code: String = "VALIDATION_ERROR"): Nothing {
+fun validationError(message: String, code: String = ErrorCodes.VALIDATION_ERROR): Nothing {
     throw ApiException(HttpStatusCode.BadRequest, code, message)
 }
 
-fun unauthorized(message: String = "请先登录", code: String = "AUTH_REQUIRED"): Nothing {
+fun unauthorized(message: String = "Please sign in first.", code: String = ErrorCodes.AUTH_REQUIRED): Nothing {
     throw ApiException(HttpStatusCode.Unauthorized, code, message)
 }
 
-fun tooManyRequests(message: String = "操作过于频繁，请稍后再试", code: String = "RATE_LIMITED"): Nothing {
+fun tooManyRequests(message: String = "Too many requests. Please try again later.", code: String = ErrorCodes.RATE_LIMITED): Nothing {
     throw ApiException(HttpStatusCode.TooManyRequests, code, message)
 }
 
