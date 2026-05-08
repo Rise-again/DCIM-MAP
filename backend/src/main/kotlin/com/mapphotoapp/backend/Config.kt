@@ -4,7 +4,9 @@ data class AppConfig(
     val port: Int,
     val database: DatabaseConfig,
     val auth: AuthConfig,
-    val objectStorage: ObjectStorageConfig
+    val objectStorage: ObjectStorageConfig,
+    val contentReview: ContentReviewConfig,
+    val admin: AdminConfig
 ) {
     companion object {
         fun fromEnv(): AppConfig {
@@ -28,6 +30,12 @@ data class AppConfig(
                     accessKey = env("MINIO_ACCESS_KEY", env("MINIO_ROOT_USER", "liujimap")),
                     secretKey = env("MINIO_SECRET_KEY", env("MINIO_ROOT_PASSWORD", "liujimap_minio_password")),
                     bucket = env("MINIO_BUCKET", "liujimap-dev")
+                ),
+                contentReview = ContentReviewConfig(
+                    mode = env("CONTENT_REVIEW_MODE", "post_publish")
+                ),
+                admin = AdminConfig(
+                    secret = env("ADMIN_API_SECRET", "local-dev-admin-secret")
                 )
             )
         }
@@ -54,6 +62,17 @@ data class ObjectStorageConfig(
     val accessKey: String,
     val secretKey: String,
     val bucket: String
+)
+
+data class ContentReviewConfig(
+    val mode: String
+) {
+    val publishImmediately: Boolean
+        get() = mode.trim().lowercase() != "pre_review"
+}
+
+data class AdminConfig(
+    val secret: String
 )
 
 private fun env(name: String, default: String): String {

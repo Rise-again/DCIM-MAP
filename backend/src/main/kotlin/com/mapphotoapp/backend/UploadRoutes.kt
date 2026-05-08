@@ -26,7 +26,7 @@ fun Route.uploadRoutes(
             )
             val contentLength = call.request.header(HttpHeaders.ContentLength)?.toLongOrNull()
             if (contentLength != null && contentLength > MAX_MULTIPART_BYTES) {
-                validationError("上传请求不能超过 9MB", "UPLOAD_REQUEST_TOO_LARGE")
+                validationError("Upload request cannot exceed 9MB.", ErrorCodes.UPLOAD_REQUEST_TOO_LARGE)
             }
 
             val multipart = call.receiveMultipart()
@@ -38,7 +38,7 @@ fun Route.uploadRoutes(
                     if (part is PartData.FileItem) {
                         fileCount += 1
                         if (fileCount > 1) {
-                            validationError("单次只能上传 1 张图片", "UPLOAD_TOO_MANY_FILES")
+                            validationError("Only one image can be uploaded at a time.", ErrorCodes.UPLOAD_TOO_MANY_FILES)
                         }
                         val contentType = part.contentType?.toString() ?: "application/octet-stream"
                         val bytes = part.provider().toByteArray()
@@ -54,7 +54,10 @@ fun Route.uploadRoutes(
                 }
             }
 
-            val image = uploaded ?: validationError("请使用 multipart/form-data 上传 file 图片字段", "UPLOAD_FILE_REQUIRED")
+            val image = uploaded ?: validationError(
+                "Please upload a multipart/form-data file field.",
+                ErrorCodes.UPLOAD_FILE_REQUIRED
+            )
             call.respondApi(data = image.toJsonElement())
         }
     }

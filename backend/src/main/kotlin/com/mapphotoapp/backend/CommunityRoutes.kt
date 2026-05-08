@@ -1,10 +1,14 @@
 package com.mapphotoapp.backend
 
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
+import io.ktor.server.request.header
 import io.ktor.server.request.receive
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import java.util.UUID
@@ -12,7 +16,8 @@ import java.util.UUID
 fun Route.communityRoutes(
     authService: AuthService,
     communityService: CommunityService,
-    rateLimiter: InMemoryRateLimiter
+    rateLimiter: InMemoryRateLimiter,
+    admin: AdminConfig
 ) {
     route("/posts") {
         post {
@@ -49,6 +54,20 @@ fun Route.communityRoutes(
             val userId = authService.requireUserId(call.requireBearerToken())
             val postId = call.parameters["id"].toUuidPath("POST_ID_INVALID")
             call.respondApi(data = communityService.getPost(userId, postId).toJsonElement())
+        }
+
+        delete("/{id}") {
+            val userId = authService.requireUserId(call.requireBearerToken())
+            val postId = call.parameters["id"].toUuidPath("POST_ID_INVALID")
+            val response = communityService.deletePost(userId, postId)
+            call.audit(
+                event = "community.delete_post",
+                userId = userId,
+                targetType = "post",
+                targetId = postId,
+                extra = mapOf("queuedCleanupObjects" to response.queuedCleanupObjects)
+            )
+            call.respondApi(data = response.toJsonElement())
         }
 
         post("/{id}/comments") {
@@ -139,13 +158,56 @@ fun Route.communityRoutes(
             rule = InMemoryRateLimiter.Report
         )
         val request = call.receive<CreateReportRequest>()
-        call.respondApi(data = communityService.report(userId, request).toJsonElement())
+        val response = communityService.report(userId, request)
+        call.audit(
+            event = "community.report_content",
+            userId = userId,
+            targetType = request.targetType,
+            targetId = request.targetId
+        )
+        call.respondApi(data = response.toJsonElement())
+    }
+
+    route("/admin") {
+        patch("/content/review") {
+            call.requireAdminSecret(admin)
+            val request = call.receive<ReviewContentRequest>()
+            val response = communityService.reviewContent(request)
+            call.audit(
+                event = "admin.review_content",
+                targetType = request.targetType,
+                targetId = request.targetId,
+                extra = mapOf("reviewStatus" to request.reviewStatus)
+            )
+            call.respondApi(data = response.toJsonElement())
+        }
+
+        patch("/reports/{id}") {
+            call.requireAdminSecret(admin)
+            val reportId = call.parameters["id"].toUuidPath("REPORT_ID_INVALID")
+            val request = call.receive<ResolveReportRequest>()
+            val response = communityService.resolveReport(reportId, request)
+            call.audit(
+                event = "admin.resolve_report",
+                targetType = "report",
+                targetId = reportId,
+                extra = mapOf("status" to request.status)
+            )
+            call.respondApi(data = response.toJsonElement())
+        }
     }
 }
 
 private fun String?.toUuidPath(errorCode: String): UUID {
     val raw = this?.trim().orEmpty()
     return runCatching { UUID.fromString(raw) }.getOrElse {
-        validationError("ID 格式不正确", errorCode)
+        validationError("ID is invalid.", errorCode)
+    }
+}
+
+private fun ApplicationCall.requireAdminSecret(admin: AdminConfig) {
+    val provided = request.header("X-Admin-Secret")?.trim()
+    if (provided.isNullOrBlank() || provided != admin.secret) {
+        throw ApiException(HttpStatusCode.Unauthorized, ErrorCodes.ADMIN_SECRET_REQUIRED, "Admin secret is required.")
     }
 }

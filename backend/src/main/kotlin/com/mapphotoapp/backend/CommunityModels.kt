@@ -14,7 +14,11 @@ data class PostImageInput(
     val url: String,
     val width: Int? = null,
     val height: Int? = null,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val objectName: String? = null,
+    val bucket: String? = null,
+    val contentType: String? = null,
+    val sizeBytes: Long? = null
 )
 
 @Serializable
@@ -41,7 +45,9 @@ data class UploadedImageDto(
     val objectName: String,
     val bucket: String,
     val contentType: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val width: Int,
+    val height: Int
 )
 
 @Serializable
@@ -55,6 +61,7 @@ data class PostDto(
     val likeCount: Int,
     val commentCount: Int,
     val likedByMe: Boolean,
+    val reviewStatus: String,
     val createdAt: String
 )
 
@@ -73,6 +80,7 @@ data class CommentDto(
     val content: String,
     val likeCount: Int,
     val likedByMe: Boolean,
+    val reviewStatus: String,
     val createdAt: String
 )
 
@@ -93,6 +101,39 @@ data class CreateReportRequest(
 
 @Serializable
 data class ReportResponse(
+    val id: String,
+    val status: String
+)
+
+@Serializable
+data class DeletePostResponse(
+    val deleted: Boolean,
+    val queuedCleanupObjects: Int
+)
+
+@Serializable
+data class ReviewContentRequest(
+    val targetType: String,
+    val targetId: String,
+    val reviewStatus: String,
+    val reason: String? = null
+)
+
+@Serializable
+data class ReviewContentResponse(
+    val targetType: String,
+    val targetId: String,
+    val reviewStatus: String
+)
+
+@Serializable
+data class ResolveReportRequest(
+    val status: String,
+    val note: String? = null
+)
+
+@Serializable
+data class ResolveReportResponse(
     val id: String,
     val status: String
 )

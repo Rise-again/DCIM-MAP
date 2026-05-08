@@ -21,22 +21,40 @@ class ObjectStorageService(
     @Volatile
     private var bucketReady = false
 
+    fun healthStatus(): ObjectStorageHealth {
+        return try {
+            val exists = client.bucketExists(
+                BucketExistsArgs.builder()
+                    .bucket(config.bucket)
+                    .build()
+            )
+            if (exists) {
+                ObjectStorageHealth(status = "up", detail = "bucket-access-ok")
+            } else {
+                ObjectStorageHealth(status = "configured", detail = "bucket-missing")
+            }
+        } catch (error: Throwable) {
+            ObjectStorageHealth(status = "down", detail = error.javaClass.simpleName)
+        }
+    }
+
     fun uploadCommunityImage(
         userId: UUID,
         originalFileName: String?,
         contentType: String,
         bytes: ByteArray
     ): UploadedImageDto {
-        validateImage(contentType, bytes)
+        validateImageSize(bytes)
+        val imageInfo = validateImageBytes(contentType, bytes)
         ensureBucket()
 
-        val objectName = "community/$userId/${UUID.randomUUID()}${extensionFor(originalFileName, contentType)}"
+        val objectName = "community/$userId/${UUID.randomUUID()}${extensionFor(originalFileName, imageInfo.contentType)}"
         ByteArrayInputStream(bytes).use { input ->
             client.putObject(
                 PutObjectArgs.builder()
                     .bucket(config.bucket)
                     .`object`(objectName)
-                    .contentType(contentType)
+                    .contentType(imageInfo.contentType)
                     .stream(input, bytes.size.toLong(), -1)
                     .build()
             )
@@ -46,8 +64,10 @@ class ObjectStorageService(
             url = "${config.publicBaseUrl.trimEnd('/')}/${config.bucket}/$objectName",
             objectName = objectName,
             bucket = config.bucket,
-            contentType = contentType,
-            sizeBytes = bytes.size.toLong()
+            contentType = imageInfo.contentType,
+            sizeBytes = bytes.size.toLong(),
+            width = imageInfo.width,
+            height = imageInfo.height
         )
     }
 
@@ -94,16 +114,12 @@ class ObjectStorageService(
         )
     }
 
-    private fun validateImage(contentType: String, bytes: ByteArray) {
-        val normalizedType = contentType.lowercase()
-        if (normalizedType !in ALLOWED_IMAGE_TYPES) {
-            validationError("只允许上传 jpg、png、webp 或 gif 图片", "UPLOAD_IMAGE_TYPE_UNSUPPORTED")
-        }
+    private fun validateImageSize(bytes: ByteArray) {
         if (bytes.isEmpty()) {
-            validationError("上传文件不能为空", "UPLOAD_EMPTY")
+            validationError("Uploaded file cannot be empty.", ErrorCodes.UPLOAD_EMPTY)
         }
         if (bytes.size > MAX_IMAGE_BYTES) {
-            validationError("图片不能超过 8MB", "UPLOAD_TOO_LARGE")
+            validationError("Image cannot exceed 8MB.", ErrorCodes.UPLOAD_TOO_LARGE)
         }
     }
 
@@ -115,18 +131,16 @@ class ObjectStorageService(
 
         return when {
             safeExtension != null -> ".$safeExtension"
-            contentType.equals("image/jpeg", ignoreCase = true) -> ".jpg"
-            contentType.equals("image/png", ignoreCase = true) -> ".png"
-            contentType.equals("image/webp", ignoreCase = true) -> ".webp"
-            contentType.equals("image/gif", ignoreCase = true) -> ".gif"
+            contentType == "image/jpeg" -> ".jpg"
+            contentType == "image/png" -> ".png"
+            contentType == "image/webp" -> ".webp"
+            contentType == "image/gif" -> ".gif"
             else -> ".img"
         }
     }
 }
 
-private val ALLOWED_IMAGE_TYPES = setOf(
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/gif"
+data class ObjectStorageHealth(
+    val status: String,
+    val detail: String
 )

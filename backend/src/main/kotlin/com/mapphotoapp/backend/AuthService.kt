@@ -44,7 +44,13 @@ class AuthService(
             }
         }
 
-        logger.info("Dev SMS code for phone {} is {}", phone, code)
+        logger.info(
+            "SMS verification code issued purpose={} phoneHash={} deviceIdPresent={} ipAddressPresent={}",
+            purpose,
+            Security.hashValue(phone).take(12),
+            deviceId != null,
+            ipAddress.isNotBlank()
+        )
         return SendSmsResponse(
             phone = phone,
             expiresInSeconds = auth.smsCodeMinutes * 60,
@@ -215,44 +221,57 @@ class AuthService(
         }
 
         return withConnection(database) { connection ->
-            connection.prepareStatement(
-                """
-                select u.id,
-                       p.nickname,
-                       p.avatar_url,
-                       p.bio,
-                       (select count(*) from posts po
-                        where po.author_id = u.id
-                          and po.deleted_at is null
-                          and po.visibility = 'public') as post_count,
-                       (select count(*) from comments c
-                        where c.author_id = u.id
-                          and c.deleted_at is null) as comment_count
-                from users u
-                left join user_profiles p on p.user_id = u.id
-                where u.id = ?
-                  and u.status = 'active'
-                  and u.deletion_status = 'active'
-                  and u.deleted_at is null
-                limit 1
-                """.trimIndent()
-            ).use { statement ->
-                statement.setObject(1, targetUserId)
-                statement.executeQuery().use { result ->
-                    if (!result.next()) {
-                        throw ApiException(HttpStatusCode.NotFound, ErrorCodes.USER_NOT_FOUND, "User does not exist.")
+            PublicUserProfileResponse(user = readPublicUserProfile(connection, targetUserId))
+        }
+    }
+
+    fun updateCurrentUserProfile(accessToken: String, request: UpdateProfileRequest): PublicUserProfileResponse {
+        val claims = requireClaims(accessToken)
+        return withConnection(database) { connection ->
+            connection.inTransaction {
+                val currentAvatar = connection.prepareStatement(
+                    "select avatar_url from user_profiles where user_id = ? limit 1"
+                ).use { statement ->
+                    statement.setObject(1, claims.userId)
+                    statement.executeQuery().use { result ->
+                        if (result.next()) result.getString("avatar_url") else null
                     }
-                    PublicUserProfileResponse(
-                        user = PublicUserProfileDto(
-                            id = result.getObject("id", UUID::class.java).toString(),
-                            nickname = result.getString("nickname"),
-                            avatarUrl = result.getString("avatar_url"),
-                            bio = result.getString("bio"),
-                            postCount = result.getLong("post_count"),
-                            commentCount = result.getLong("comment_count")
-                        )
+                }
+
+                val nickname = normalizeOptionalProfileText(request.nickname, maxLength = 40)
+                val avatarUrl = normalizeOptionalProfileText(request.avatarUrl, maxLength = 1000)
+                val bio = normalizeOptionalProfileText(request.bio, maxLength = 240)
+
+                connection.prepareStatement(
+                    """
+                    insert into user_profiles(user_id, nickname, avatar_url, bio)
+                    values (?, ?, ?, ?)
+                    on conflict(user_id) do update set
+                        nickname = coalesce(excluded.nickname, user_profiles.nickname),
+                        avatar_url = coalesce(excluded.avatar_url, user_profiles.avatar_url),
+                        bio = coalesce(excluded.bio, user_profiles.bio),
+                        updated_at = now()
+                    """.trimIndent()
+                ).use { statement ->
+                    statement.setObject(1, claims.userId)
+                    statement.setString(2, nickname)
+                    statement.setString(3, avatarUrl)
+                    statement.setString(4, bio)
+                    statement.executeUpdate()
+                }
+
+                if (!currentAvatar.isNullOrBlank() && avatarUrl != null && currentAvatar != avatarUrl) {
+                    queueMediaCleanupObject(
+                        connection = connection,
+                        userId = claims.userId,
+                        objectUrl = currentAvatar,
+                        objectKind = "avatar",
+                        sourceTable = "user_profiles",
+                        sourceId = claims.userId
                     )
                 }
+
+                PublicUserProfileResponse(user = readPublicUserProfile(connection, claims.userId))
             }
         }
     }
@@ -882,6 +901,79 @@ class AuthService(
                     nickname = result.getString("nickname")
                 )
             }
+        }
+    }
+
+    private fun readPublicUserProfile(connection: Connection, targetUserId: UUID): PublicUserProfileDto {
+        return connection.prepareStatement(
+            """
+            select u.id,
+                   p.nickname,
+                   p.avatar_url,
+                   p.bio,
+                   (select count(*) from posts po
+                    where po.author_id = u.id
+                      and po.deleted_at is null
+                      and po.visibility = 'public'
+                      and po.review_status = 'approved') as post_count,
+                   (select count(*) from comments c
+                    where c.author_id = u.id
+                      and c.deleted_at is null
+                      and c.review_status = 'approved') as comment_count
+            from users u
+            left join user_profiles p on p.user_id = u.id
+            where u.id = ?
+              and u.status = 'active'
+              and u.deletion_status = 'active'
+              and u.deleted_at is null
+            limit 1
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, targetUserId)
+            statement.executeQuery().use { result ->
+                if (!result.next()) {
+                    throw ApiException(HttpStatusCode.NotFound, ErrorCodes.USER_NOT_FOUND, "User does not exist.")
+                }
+                PublicUserProfileDto(
+                    id = result.getObject("id", UUID::class.java).toString(),
+                    nickname = result.getString("nickname"),
+                    avatarUrl = result.getString("avatar_url"),
+                    bio = result.getString("bio"),
+                    postCount = result.getLong("post_count"),
+                    commentCount = result.getLong("comment_count")
+                )
+            }
+        }
+    }
+
+    private fun normalizeOptionalProfileText(value: String?, maxLength: Int): String? {
+        val text = value?.trim() ?: return null
+        if (text.length > maxLength) {
+            validationError("Profile field is too long.", ErrorCodes.CONTENT_TOO_LONG)
+        }
+        return text
+    }
+
+    private fun queueMediaCleanupObject(
+        connection: Connection,
+        userId: UUID,
+        objectUrl: String,
+        objectKind: String,
+        sourceTable: String,
+        sourceId: UUID
+    ) {
+        connection.prepareStatement(
+            """
+            insert into media_cleanup_tasks(user_id, object_url, object_kind, source_table, source_id)
+            values (?, ?, ?, ?, ?)
+            """.trimIndent()
+        ).use { statement ->
+            statement.setObject(1, userId)
+            statement.setString(2, objectUrl)
+            statement.setString(3, objectKind)
+            statement.setString(4, sourceTable)
+            statement.setObject(5, sourceId)
+            statement.executeUpdate()
         }
     }
 

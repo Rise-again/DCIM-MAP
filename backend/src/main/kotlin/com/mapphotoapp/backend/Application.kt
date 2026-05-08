@@ -5,15 +5,20 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.plugins.callid.CallId
+import io.ktor.server.plugins.callid.callId
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.header
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -21,6 +26,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.slf4j.LoggerFactory
 import java.time.OffsetDateTime
+import java.util.UUID
 
 private val logger = LoggerFactory.getLogger("liujimap-backend")
 
@@ -37,7 +43,17 @@ fun main() {
 
 fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
     install(DefaultHeaders)
-    install(CallLogging)
+    install(CallId) {
+        retrieveFromHeader("X-Request-Id")
+        generate { UUID.randomUUID().toString() }
+        verify { it.isNotBlank() }
+        replyToHeader("X-Request-Id")
+    }
+    install(CallLogging) {
+        mdc("requestId") { call ->
+            call.callId ?: call.request.header("X-Request-Id")
+        }
+    }
     install(ContentNegotiation) {
         json(jsonCodec)
     }
@@ -61,6 +77,15 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
                 data = null
             )
         }
+        exception<BadRequestException> { call, cause ->
+            logger.warn("Bad request: ${cause.message}")
+            call.respondApi(
+                status = HttpStatusCode.BadRequest,
+                code = ErrorCodes.VALIDATION_ERROR,
+                message = "Request body is invalid.",
+                data = null
+            )
+        }
         exception<Throwable> { call, cause ->
             logger.error("Unhandled request error", cause)
             call.respondApi(
@@ -74,7 +99,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
 
     runDatabaseMigrations(config.database)
     val authService = AuthService(config.database, config.auth)
-    val communityService = CommunityService(config.database)
+    val communityService = CommunityService(config.database, config.contentReview)
     val objectStorageService = ObjectStorageService(config.objectStorage)
     val rateLimiter = InMemoryRateLimiter()
 
@@ -92,14 +117,18 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
 
         get("/health") {
             val databaseStatus = checkDatabase(config.database)
-            val status = if (databaseStatus == "up") HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable
+            val objectStorageHealth = objectStorageService.healthStatus()
+            val isHealthy = databaseStatus == "up" && objectStorageHealth.status != "down"
+            val status = if (isHealthy) HttpStatusCode.OK else HttpStatusCode.ServiceUnavailable
             call.respondApi(
                 status = status,
                 data = buildJsonObject {
                     put("service", "liujimap-backend")
-                    put("status", if (databaseStatus == "up") "up" else "degraded")
+                    put("status", if (isHealthy) "up" else "degraded")
                     put("database", databaseStatus)
-                    put("objectStorage", "configured")
+                    put("objectStorage", objectStorageHealth.status)
+                    put("objectStorageDetail", objectStorageHealth.detail)
+                    put("requestId", call.requestIdOrNull() ?: "unknown")
                     put("stage", CURRENT_STAGE)
                     put("timestamp", OffsetDateTime.now().toString())
                 }
@@ -118,8 +147,10 @@ fun Application.module(config: AppConfig = AppConfig.fromEnv()) {
         userRoutes(authService)
         sessionRoutes(authService)
         uploadRoutes(authService, objectStorageService, rateLimiter)
-        communityRoutes(authService, communityService, rateLimiter)
+        communityRoutes(authService, communityService, rateLimiter, config.admin)
     }
 }
 
-private const val CURRENT_STAGE = "6.4-community-cursor-consistency"
+fun ApplicationCall.requestIdOrNull(): String? = callId ?: request.header("X-Request-Id")
+
+private const val CURRENT_STAGE = "6.6-ops-logging-health-migration-discipline"

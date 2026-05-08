@@ -108,6 +108,13 @@ data class PublicUserProfileResponse(
 )
 
 @Serializable
+data class UpdateProfileRequest(
+    val nickname: String? = null,
+    val avatarUrl: String? = null,
+    val bio: String? = null
+)
+
+@Serializable
 data class SessionDto(
     val id: String,
     val deviceName: String? = null,

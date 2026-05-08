@@ -5,6 +5,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 
@@ -46,6 +47,11 @@ fun Route.authRoutes(
                 deviceName = request.deviceName,
                 rawDeviceId = request.deviceId
             )
+            call.audit(
+                event = "auth.phone_login",
+                userId = runCatching { authService.requireUserId(response.accessToken) }.getOrNull(),
+                extra = mapOf("deviceIdPresent" to !request.deviceId.isNullOrBlank())
+            )
             call.respondApi(data = response.toJsonElement())
         }
 
@@ -62,12 +68,14 @@ fun Route.authRoutes(
                 refreshToken = request.refreshToken,
                 rawDeviceId = request.deviceId
             )
+            call.audit(event = "auth.refresh_token", extra = mapOf("deviceIdPresent" to !request.deviceId.isNullOrBlank()))
             call.respondApi(data = response.toJsonElement())
         }
 
         post("/logout") {
             val request = call.receive<LogoutRequest>()
             val response = authService.logout(request.refreshToken)
+            call.audit(event = "auth.logout", outcome = if (response.revoked) "success" else "noop")
             call.respondApi(data = response.toJsonElement())
         }
 
@@ -112,7 +120,22 @@ fun Route.userRoutes(authService: AuthService) {
         }
 
         delete("/me") {
-            val response = authService.deleteCurrentUser(call.requireBearerToken())
+            val token = call.requireBearerToken()
+            val userId = authService.requireUserId(token)
+            val response = authService.deleteCurrentUser(token)
+            call.audit(
+                event = "user.delete_account",
+                userId = userId,
+                targetType = "user",
+                targetId = userId,
+                extra = mapOf("revokedSessions" to response.revokedSessions)
+            )
+            call.respondApi(data = response.toJsonElement())
+        }
+
+        patch("/me") {
+            val request = call.receive<UpdateProfileRequest>()
+            val response = authService.updateCurrentUserProfile(call.requireBearerToken(), request)
             call.respondApi(data = response.toJsonElement())
         }
 
@@ -135,9 +158,18 @@ fun Route.sessionRoutes(authService: AuthService) {
 
         delete("/{id}") {
             val sessionId = call.parameters["id"].orEmpty()
+            val token = call.requireBearerToken()
+            val userId = authService.requireUserId(token)
             val response = authService.revokeSession(
-                accessToken = call.requireBearerToken(),
+                accessToken = token,
                 rawSessionId = sessionId
+            )
+            call.audit(
+                event = "auth.revoke_session",
+                userId = userId,
+                targetType = "session",
+                targetId = sessionId,
+                outcome = if (response.revoked) "success" else "noop"
             )
             call.respondApi(data = response.toJsonElement())
         }
