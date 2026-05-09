@@ -5,6 +5,7 @@
 /local.properties
 /.env
 /deploy_artifacts/
+/backups/
 docs/rendered_plan*/
 docs/rendered_*/
 docs/~$*.docx

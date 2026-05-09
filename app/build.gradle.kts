@@ -4,6 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val backendBaseUrl = providers.gradleProperty("BACKEND_BASE_URL")
+    .orElse(providers.environmentVariable("BACKEND_BASE_URL"))
+    .orElse("http://159.75.159.141")
+
 android {
     namespace = "com.mapphotoapp"
     compileSdk = 34
@@ -16,6 +20,7 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        resValue("string", "backend_base_url", backendBaseUrl.get().trimEnd('/'))
         vectorDrawables {
             useSupportLibrary = true
         }
