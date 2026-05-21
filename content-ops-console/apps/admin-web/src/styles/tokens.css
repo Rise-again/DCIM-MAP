@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light;
+  font-family: "Aptos Display", "Microsoft YaHei UI", "Segoe UI Variable Display",
+    sans-serif;
+  background: #f6efe5;
+  color: #172235;
+
+  --color-ink: #172235;
+  --color-muted: #667085;
+  --color-paper: #fffaf1;
+  --color-card: rgba(255, 255, 255, 0.78);
+  --color-navy: #0a3a63;
+  --color-teal: #0f766e;
+  --color-amber: #d97706;
+  --color-line: rgba(23, 34, 53, 0.12);
+  --shadow-soft: 0 24px 70px rgba(30, 52, 85, 0.16);
+  --radius-xl: 32px;
+  --radius-lg: 22px;
+  --radius-md: 14px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top left, rgba(15, 118, 110, 0.2), transparent 34rem),
+    radial-gradient(circle at 80% 10%, rgba(217, 119, 6, 0.16), transparent 26rem),
+    linear-gradient(135deg, #fffaf1 0%, #edf5f3 48%, #f8efe2 100%);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+

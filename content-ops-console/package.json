@@ -1,0 +1,17 @@
+{
+  "name": "content-ops-console",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @content-ops/shared && npm run build -w @content-ops/bff && npm run build -w @content-ops/admin-web",
+    "build:shared": "npm run build -w @content-ops/shared",
+    "build:bff": "npm run build -w @content-ops/bff",
+    "build:web": "npm run build -w @content-ops/admin-web"
+  }
+}
+
