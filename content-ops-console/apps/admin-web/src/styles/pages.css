@@ -1,0 +1,11 @@
+/* Page-level styles are intentionally kept in a dedicated file to match the
+   project structure contract. Component class names are shared with layout.css
+   so the first delivery can stay small while still preserving clear layering. */
+.empty-state {
+  padding: 22px;
+  border: 1px dashed var(--color-line);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.58);
+  color: var(--color-muted);
+  font-weight: 800;
+}

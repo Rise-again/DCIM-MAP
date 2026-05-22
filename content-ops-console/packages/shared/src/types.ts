@@ -4,7 +4,7 @@ import type {
   REPORT_STATUS_OPTIONS,
   RISK_LEVEL_OPTIONS,
   USER_STATUS_OPTIONS
-} from "./constants";
+} from "./constants.js";
 
 export type ApiMode = (typeof API_MODES)[number];
 export type ContentStatus = (typeof CONTENT_STATUS_OPTIONS)[number];
@@ -110,4 +110,3 @@ export interface DashboardSnapshot {
   riskHighCount: number;
   userTotal: number;
 }
-

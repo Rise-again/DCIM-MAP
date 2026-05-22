@@ -483,6 +483,15 @@ p {
   margin-bottom: 18px;
 }
 
+.panel-actions,
+.ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 .panel-title h2 {
   margin: 6px 0 0;
   color: var(--color-navy);
@@ -561,12 +570,32 @@ p {
 
 .table-row {
   display: grid;
-  grid-template-columns: 2fr 0.85fr 0.55fr 0.6fr 0.7fr;
+  grid-template-columns: 2fr 0.85fr 0.55fr 0.6fr 0.7fr 0.7fr;
   gap: 14px;
   align-items: center;
   padding: 14px;
   border-radius: 16px;
   background: rgba(246, 248, 251, 0.64);
+}
+
+.table-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(15, 118, 110, 0.18);
+  border-radius: 999px;
+  background: rgba(15, 118, 110, 0.09);
+  color: var(--color-teal);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.table-action:hover {
+  background: rgba(15, 118, 110, 0.15);
 }
 
 .table-head {
@@ -623,6 +652,11 @@ p {
   margin: 18px 0 0;
 }
 
+.ticket-actions {
+  justify-content: flex-start;
+  margin-top: 18px;
+}
+
 .ticket-card dt {
   color: var(--color-muted);
   font-size: 0.78rem;
@@ -659,6 +693,21 @@ p {
 
 .user-card small {
   grid-column: 2 / -1;
+}
+
+.user-action {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.action-toast {
+  margin: -10px 0 18px;
+  padding: 13px 16px;
+  border: 1px solid rgba(15, 118, 110, 0.18);
+  border-radius: 18px;
+  background: rgba(15, 118, 110, 0.1);
+  color: var(--color-teal);
+  font-weight: 800;
 }
 
 .probe-grid {

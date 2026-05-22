@@ -6,7 +6,7 @@ import {
   mockDashboard,
   mockReports,
   mockUsers
-} from "../../../../packages/shared/dist/mock-data.js";
+} from "../adapters/mock-data-adapter.js";
 import { ok } from "../http/api-response.js";
 import { getRequestId } from "../middleware/request-id.js";
 

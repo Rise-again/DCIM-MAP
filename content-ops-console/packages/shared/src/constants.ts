@@ -20,4 +20,3 @@ export const REPORT_STATUS_OPTIONS = [
 export const RISK_LEVEL_OPTIONS = ["low", "medium", "high"] as const;
 
 export const USER_STATUS_OPTIONS = ["active", "limited", "suspended"] as const;
-

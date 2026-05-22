@@ -24,29 +24,50 @@
 
 - 真实删除、真实封禁等危险写操作。
 - 完整 RBAC 权限系统。
-- 私聊、商城、真实好友关系等非后台核心能力。
+- 与后台审核、运营、健康检查无关的完整业务功能。
 - 为了凑技术栈强行加入不稳定 RN/Flutter 模块。
 
 ## 目录结构
 
 ```text
 content-ops-console/
-  apps/
-    admin-web/        # React + TypeScript 管理后台前端
-  services/
-    bff/              # Node.js / Express BFF 服务
-  packages/
-    shared/           # 前后端共享类型、常量和工具
-  docs/               # 架构、部署、面试说明等项目文档
+  apps/admin-web/
+    src/app/              # 路由、布局、全局状态
+    src/pages/            # Dashboard, Content, Reports, Users, Health
+    src/components/       # Table, Card, Badge, EmptyState, Shell
+    src/services/         # apiClient, mockClient, realClient
+    src/mocks/            # 脱敏演示数据出口
+    src/styles/           # tokens.css, layout.css, pages.css
+  services/bff/
+    src/routes/           # health, dashboard, content, reports, users
+    src/adapters/         # backend adapter, mock adapter
+    src/middleware/       # auth, error, audit
+    src/config/           # env config
+  packages/shared/
+    src/types.ts          # 前后端共享类型
+  docs/
+    ARCHITECTURE.md
+    DEPLOYMENT.md
+    INTERVIEW_NOTES.md
 ```
 
 ## 执行顺序
 
-1. 建立项目骨架和 README。
-2. 初始化 `apps/admin-web`，固定本地端口 `3001`。
-3. 初始化 `services/bff`，固定本地端口 `3002`。
-4. 定义共享类型和脱敏 Mock 数据。
-5. 实现后台五个核心页面。
-6. 通过 BFF 接入真实后端 `/health`。
-7. 构建并部署到云服务器，拿到公网 URL。
+1. 创建项目骨架。
+2. 初始化前端。
+3. 建立视觉基础。
+4. 定义共享类型。
+5. 写 Mock 数据。
+6. 搭建 Node BFF。
+7. 搭建前端 API Adapter，通过 `VITE_API_MODE=mock|real` 切换 mockClient / realClient。
+8. 实现核心页面。
+9. 真实健康检查联调。
+10. 本地验收。
+11. 云端部署。
+12. 面试材料收口。
 
+## 云端路径
+
+- 前端静态资源：`/ops-console/`
+- BFF 公网反代：`/ops-api/`
+- 本地开发默认仍使用 `http://localhost:3001` 和 `http://localhost:3002/api/*`

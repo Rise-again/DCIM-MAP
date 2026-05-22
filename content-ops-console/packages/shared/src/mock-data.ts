@@ -1,4 +1,4 @@
-import { DEMO_NOTICE } from "./constants";
+import { DEMO_NOTICE } from "./constants.js";
 import type {
   AdminUser,
   AuditLog,
@@ -6,7 +6,7 @@ import type {
   DashboardSnapshot,
   HealthStatus,
   ReportTicket
-} from "./types";
+} from "./types.js";
 
 export const mockDashboard: DashboardSnapshot = {
   contentPending: 18,
@@ -63,7 +63,7 @@ export const mockContents: ContentItem[] = [
     excerpt: "演示内容：该记录被多次举报，进入高风险复核队列。",
     id: "cnt_demo_1003",
     isDemo: true,
-    locationLabel: "同城公开区",
+    locationLabel: "公开区域",
     mediaCount: 0,
     metrics: { comments: 28, reports: 5, views: 890 },
     riskLevel: "high",
@@ -138,8 +138,14 @@ export const mockHealth: HealthStatus = {
   isDemo: true,
   probes: [
     { detail: "BFF mock response ready", name: "BFF", status: "up" },
-    { detail: "Real backend will be proxied in Step 6", name: "Backend", status: "mock" },
-    { detail: "Database status hidden behind backend boundary", name: "Database", status: "mock" }
+    { detail: "Real backend is proxied by BFF in read-only mode", name: "Backend", status: "mock" },
+    { detail: "Database status is hidden behind backend boundary", name: "Database", status: "mock" },
+    {
+      detail: "Object storage status is hidden behind backend boundary",
+      name: "Object Storage",
+      status: "mock"
+    },
+    { detail: "Mock-first safe demo mode", name: "Guardrails", status: "mock" }
   ],
   service: "content-ops-bff",
   status: "up"
@@ -179,4 +185,3 @@ export const mockDataSet = {
   reports: mockReports,
   users: mockUsers
 };
-
