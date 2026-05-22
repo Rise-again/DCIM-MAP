@@ -181,6 +181,50 @@ p {
   line-height: 1.7;
 }
 
+.login-form {
+  display: grid;
+  gap: 14px;
+}
+
+.login-form label {
+  display: grid;
+  gap: 7px;
+  color: var(--color-navy);
+  font-weight: 850;
+}
+
+.login-form input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(10, 58, 99, 0.16);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--color-ink);
+  outline: none;
+}
+
+.login-form input:focus {
+  border-color: rgba(15, 118, 110, 0.42);
+  box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.1);
+}
+
+.login-form input:disabled,
+.primary-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+
+.form-error {
+  padding: 10px 12px;
+  border: 1px solid rgba(220, 38, 38, 0.18);
+  border-radius: 14px;
+  background: rgba(220, 38, 38, 0.08);
+  color: #b42318;
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
 .primary-action,
 .ghost-action,
 .nav-item {

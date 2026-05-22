@@ -20,6 +20,22 @@ export interface ApiResponse<T> {
   timestamp: string;
 }
 
+export interface AdminProfile {
+  displayName: string;
+  id: string;
+  roleLabel: "ops-admin";
+}
+
+export interface LoginRequest {
+  password: string;
+  username: string;
+}
+
+export interface AuthSession {
+  admin: AdminProfile;
+  expiresAt: string;
+}
+
 export interface ContentMetrics {
   comments: number;
   reports: number;

@@ -15,21 +15,32 @@ function normalizePrefix(value: string): string {
   return `/${trimmed.replace(/^\/+|\/+$/g, "")}`;
 }
 
-export async function requestData<T>(path: string): Promise<T> {
+export async function requestApi<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
   const response = await fetch(`${bffBaseUrl}${bffApiPrefix}${path}`, {
+    ...options,
+    credentials: "include",
     headers: {
-      Accept: "application/json"
+      Accept: "application/json",
+      ...options.headers
     }
   });
 
+  const payload = (await response.json().catch(() => null)) as ApiResponse<T> | null;
+
   if (!response.ok) {
-    throw new Error(`BFF request failed: ${response.status}`);
+    throw new Error(payload?.message || `BFF request failed: ${response.status}`);
   }
 
-  const payload = (await response.json()) as ApiResponse<T>;
-  if (payload.code !== "OK") {
-    throw new Error(payload.message || "BFF returned an error.");
+  if (!payload || payload.code !== "OK") {
+    throw new Error(payload?.message || "BFF returned an error.");
   }
 
   return payload.data;
+}
+
+export async function requestData<T>(path: string): Promise<T> {
+  return requestApi<T>(path);
 }

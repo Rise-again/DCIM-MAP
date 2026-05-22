@@ -1,11 +1,33 @@
-import type { ReactNode } from "react";
+import type { LoginRequest } from "../../../../packages/shared/src";
+import type { FormEvent, ReactNode } from "react";
+import { useState } from "react";
 
 import { DEMO_NOTICE } from "../../../../packages/shared/src";
 import { guardrails, pages } from "../app/pageConfig";
 import type { PageKey } from "../app/types";
 import { activeApiMode, type DataSource } from "../services/api";
 
-export function LoginView({ onEnter }: { onEnter: () => void }) {
+export function LoginView({
+  error,
+  isCheckingSession,
+  isSubmitting,
+  onSubmit
+}: {
+  error: string;
+  isCheckingSession: boolean;
+  isSubmitting: boolean;
+  onSubmit: (credentials: LoginRequest) => void;
+}) {
+  const [username, setUsername] = useState("admin");
+  const [password, setPassword] = useState("");
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onSubmit({ password, username });
+  }
+
+  const isRealMode = activeApiMode === "real";
+
   return (
     <main className="console-shell">
       <section className="hero-card login-hero" aria-labelledby="hero-title">
@@ -22,26 +44,70 @@ export function LoginView({ onEnter }: { onEnter: () => void }) {
           </h1>
 
           <p>
-            当前版本用于快速完成后台管理系统演示闭环：先以脱敏 Mock
-            数据走通页面，再通过 Node.js BFF 接入真实健康检查。
+            第二轮开始接入 BFF 登录壳：浏览器只提交管理员凭证，密码和会话密钥只保留在
+            BFF 服务端。当前仍是面试演示后台，不接真实危险写操作。
           </p>
 
           <div className="hero-actions" aria-label="当前运行信息">
             <span className="status-pill">前端端口 3001</span>
             <span className="status-pill accent">API 模式 {activeApiMode}</span>
-            <span className="status-pill quiet">演示数据脱敏</span>
+            <span className="status-pill quiet">
+              {isRealMode ? "BFF 登录校验" : "本地演示登录"}
+            </span>
           </div>
         </div>
 
-        <aside className="principle-panel login-panel" aria-label="演示登录">
+        <aside className="principle-panel login-panel" aria-label="后台登录">
           <div className="panel-heading">
             <span className="signal-dot" />
-            <strong>演示工作台</strong>
+            <strong>管理员登录</strong>
           </div>
           <p className="panel-copy">{DEMO_NOTICE}</p>
-          <button className="primary-action" type="button" onClick={onEnter}>
-            进入演示后台
-          </button>
+
+          <form className="login-form" onSubmit={handleSubmit}>
+            <label>
+              <span>管理员账号</span>
+              <input
+                autoComplete="username"
+                disabled={isCheckingSession || isSubmitting}
+                type="text"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+              />
+            </label>
+
+            <label>
+              <span>管理员密码</span>
+              <input
+                autoComplete="current-password"
+                disabled={isCheckingSession || isSubmitting}
+                placeholder={isRealMode ? "请输入服务器配置的密码" : "本地演示可留空"}
+                required={isRealMode}
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+
+            {error ? (
+              <div className="form-error" role="alert">
+                {error}
+              </div>
+            ) : null}
+
+            <button
+              className="primary-action"
+              disabled={isCheckingSession || isSubmitting}
+              type="submit"
+            >
+              {isCheckingSession
+                ? "检查会话中"
+                : isSubmitting
+                  ? "登录中"
+                  : "进入后台"}
+            </button>
+          </form>
+
           <ul>
             {guardrails.map((item) => (
               <li key={item}>{item}</li>
@@ -55,6 +121,7 @@ export function LoginView({ onEnter }: { onEnter: () => void }) {
 
 export function AppShell({
   activePage,
+  adminName,
   children,
   dataSource,
   isLoadingData,
@@ -63,6 +130,7 @@ export function AppShell({
   onLogout
 }: {
   activePage: PageKey;
+  adminName: string;
   children: ReactNode;
   dataSource: DataSource;
   isLoadingData: boolean;
@@ -111,7 +179,7 @@ export function AppShell({
         <div className="sidebar-footer">
           <span className="signal-dot" />
           <div>
-            <strong>Mock Safe</strong>
+            <strong>{adminName}</strong>
             <small>演示数据已脱敏</small>
           </div>
         </div>
@@ -129,7 +197,7 @@ export function AppShell({
               {isLoadingData ? "同步中" : sourceLabel}
             </span>
             <button className="ghost-action" type="button" onClick={onLogout}>
-              退出演示
+              退出登录
             </button>
           </div>
         </header>

@@ -1,3 +1,4 @@
+import type { AuthSession, LoginRequest } from "../../../../packages/shared/src";
 import { useEffect, useState } from "react";
 
 import { AppShell, LoginView } from "../components/Shell";
@@ -12,6 +13,7 @@ import {
   type AdminDataSet,
   type DataSource
 } from "../services/api";
+import { loadCurrentSession, loginAdmin, logoutAdmin } from "../services/authClient";
 import type { PageKey, SimulateAction } from "./types";
 
 function renderPage(
@@ -47,7 +49,10 @@ function renderPage(
 }
 
 export function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [loginError, setLoginError] = useState("");
   const [activePage, setActivePage] = useState<PageKey>("dashboard");
   const [adminData, setAdminData] = useState<AdminDataSet>(fallbackAdminData);
   const [dataSource, setDataSource] = useState<DataSource>("mock-client");
@@ -55,11 +60,54 @@ export function App() {
   const [actionNotice, setActionNotice] = useState("");
 
   function handleSimulateAction(message: string) {
-    setActionNotice(`${message} 这是前端模拟轻操作，不会写入真实后端。`);
+    setActionNotice(`${message} 这是演示级轻操作，不会写入真实后端。`);
   }
 
   useEffect(() => {
-    if (!isLoggedIn) {
+    let isMounted = true;
+
+    loadCurrentSession()
+      .then((session) => {
+        if (isMounted && session) {
+          setAuthSession(session);
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsCheckingSession(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  async function handleLogin(credentials: LoginRequest) {
+    setIsLoggingIn(true);
+    setLoginError("");
+
+    try {
+      const session = await loginAdmin(credentials);
+      setAuthSession(session);
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : "登录失败，请检查配置。");
+    } finally {
+      setIsLoggingIn(false);
+    }
+  }
+
+  async function handleLogout() {
+    await logoutAdmin().catch(() => undefined);
+    setAuthSession(null);
+    setAdminData(fallbackAdminData);
+    setDataSource("mock-client");
+    setActivePage("dashboard");
+    setActionNotice("");
+  }
+
+  useEffect(() => {
+    if (!authSession) {
       return;
     }
 
@@ -83,20 +131,28 @@ export function App() {
     return () => {
       isMounted = false;
     };
-  }, [isLoggedIn]);
+  }, [authSession]);
 
-  if (!isLoggedIn) {
-    return <LoginView onEnter={() => setIsLoggedIn(true)} />;
+  if (!authSession) {
+    return (
+      <LoginView
+        error={loginError}
+        isCheckingSession={isCheckingSession}
+        isSubmitting={isLoggingIn}
+        onSubmit={handleLogin}
+      />
+    );
   }
 
   return (
     <AppShell
       activePage={activePage}
+      adminName={authSession.admin.displayName}
       dataSource={dataSource}
       isLoadingData={isLoadingData}
       notice={actionNotice}
       onChangePage={setActivePage}
-      onLogout={() => setIsLoggedIn(false)}
+      onLogout={handleLogout}
     >
       {renderPage(activePage, adminData, handleSimulateAction)}
     </AppShell>

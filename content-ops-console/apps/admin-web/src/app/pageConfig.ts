@@ -45,7 +45,7 @@ export const pages: Array<{
 ];
 
 export const guardrails = [
-  "默认脱敏 Mock，不暴露真实产品创意",
-  "前端不保存密钥、Token、数据库密码",
+  "默认使用脱敏演示数据，不暴露真实产品创意",
+  "前端不保存密钥、数据库密码或后端管理凭证",
   "Real 模式先只接安全只读接口"
 ] as const;
