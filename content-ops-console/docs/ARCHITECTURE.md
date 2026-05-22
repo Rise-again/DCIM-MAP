@@ -9,10 +9,25 @@ Browser
               -> Existing backend safe read APIs
 ```
 
-## 核心原则
+## Core Principles
 
-- 前端只访问 `/api/*`，不直接保存真实后端密钥。
-- 前端 API Adapter 由 `VITE_API_MODE=mock|real` 控制；Mock 模式直接使用本地脱敏数据，Real 模式才访问 BFF。
-- Mock 模式用于 HR 演示稳定性，且是默认模式。
-- Real 模式先从健康检查开始：BFF 代理真实后端 `/health`，失败时降级返回，不影响前端演示。
-- 对外统一使用 ContentOps / UGC / 内容运营后台口径。
+- The browser only talks to the BFF path and never stores backend secrets.
+- The API adapter is controlled by `VITE_API_MODE=mock|real`.
+- Mock mode uses local redacted data and keeps demos stable.
+- Real mode starts from safe read-only health checks.
+- The BFF isolates backend configuration and returns degraded status instead of breaking the UI when an upstream service is unavailable.
+- Public wording stays generic: ContentOps, UGC, content review, report handling, user status, and system health.
+
+## Runtime Paths
+
+```text
+/ops-console/       Admin Web static assets
+/ops-api/health     BFF health proxy
+/health             Existing backend health endpoint
+```
+
+## Data Boundary
+
+- Dashboard, content, report, user, and audit pages use redacted demo data in the first public demo.
+- Write-like actions are front-end simulations and are labeled as simulations.
+- Real integration is limited to safe health checks until write permissions and audit requirements are fully designed.
