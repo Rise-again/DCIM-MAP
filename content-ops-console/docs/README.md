@@ -15,3 +15,10 @@
 - `RESUME_BULLETS.md`: resume bullets and project wording.
 - `INTERVIEW_SCRIPT.md`: spoken explanations for interview use.
 - `DEMO_CHECKLIST.md`: pre-interview demo checklist.
+
+## Round 2 Talking Points
+
+- Admin login is a single-admin demo shell, not full RBAC.
+- BFF data APIs are protected, while dangerous business writes remain simulated.
+- Dashboard, filters, simulated audit records, and health checks are interview credibility features.
+- HR-facing material must stay generic and must not include real server addresses, secrets, or internal product ideas.
