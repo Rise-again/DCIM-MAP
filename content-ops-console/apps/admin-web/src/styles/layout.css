@@ -529,8 +529,193 @@ p {
   line-height: 1.6;
 }
 
+.metric-card small {
+  color: var(--color-muted);
+  font-weight: 800;
+  line-height: 1.5;
+}
+
 .content-panel {
   padding: 22px;
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+  gap: 18px;
+}
+
+.dashboard-command-card,
+.dashboard-trend-card,
+.audit-panel,
+.dashboard-health-strip {
+  overflow: hidden;
+}
+
+.command-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.command-summary div,
+.health-strip-item {
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(246, 248, 251, 0.68);
+}
+
+.command-summary span {
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.command-summary strong {
+  display: block;
+  margin: 8px 0 6px;
+  color: var(--color-navy);
+  font-size: 1.8rem;
+  letter-spacing: -0.05em;
+}
+
+.command-summary p,
+.health-strip-item p,
+.audit-card p {
+  margin-bottom: 0;
+  color: var(--color-muted);
+  line-height: 1.55;
+}
+
+.trend-chart {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+  min-height: 210px;
+  padding: 18px 12px 10px;
+  border-radius: 22px;
+  background:
+    linear-gradient(rgba(10, 58, 99, 0.06) 1px, transparent 1px),
+    rgba(246, 248, 251, 0.66);
+  background-size: 100% 42px;
+}
+
+.trend-column {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  align-self: stretch;
+}
+
+.trend-bars {
+  display: flex;
+  gap: 3px;
+  align-items: end;
+  justify-content: center;
+  width: 100%;
+  height: 148px;
+}
+
+.trend-segment {
+  width: 9px;
+  min-height: 10px;
+  border-radius: 999px 999px 4px 4px;
+}
+
+.pending-segment {
+  background: linear-gradient(180deg, rgba(15, 118, 110, 0.9), rgba(15, 118, 110, 0.36));
+}
+
+.report-segment {
+  background: linear-gradient(180deg, rgba(217, 119, 6, 0.9), rgba(217, 119, 6, 0.32));
+}
+
+.risk-segment {
+  background: linear-gradient(180deg, rgba(220, 38, 38, 0.9), rgba(220, 38, 38, 0.28));
+}
+
+.trend-column strong {
+  color: var(--color-navy);
+  font-size: 0.88rem;
+}
+
+.trend-column small {
+  color: var(--color-muted);
+  font-weight: 800;
+}
+
+.trend-legend {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+  color: var(--color-muted);
+  font-size: 0.82rem;
+  font-weight: 900;
+}
+
+.trend-legend span::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 999px;
+  background: var(--color-teal);
+  content: "";
+}
+
+.trend-legend span:nth-child(2)::before {
+  background: #d97706;
+}
+
+.trend-legend span:nth-child(3)::before {
+  background: #dc2626;
+}
+
+.audit-feed {
+  display: grid;
+  gap: 12px;
+}
+
+.audit-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(246, 248, 251, 0.68);
+}
+
+.audit-card > div:last-child {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+
+.audit-card strong {
+  color: var(--color-navy);
+}
+
+.audit-card small {
+  color: var(--color-muted);
+  font-weight: 800;
+}
+
+.health-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.health-strip-item {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.health-strip-item strong {
+  color: var(--color-navy);
 }
 
 .compact-panel {
@@ -669,10 +854,17 @@ p {
 .risk-low,
 .status-approved,
 .status-active,
+.status-success,
+.status-simulated,
 .status-up,
 .status-mock {
   background: rgba(15, 118, 110, 0.12);
   color: var(--color-teal);
+}
+
+.status-blocked {
+  background: rgba(217, 119, 6, 0.12);
+  color: #904f05;
 }
 
 .data-table {
@@ -968,7 +1160,12 @@ p {
   }
 
   .metric-grid,
+  .dashboard-grid,
   .probe-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .health-strip-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1008,6 +1205,7 @@ p {
     grid-template-columns: 1fr;
   }
 
+  .command-summary,
   .health-meta {
     grid-template-columns: 1fr;
   }
@@ -1057,6 +1255,8 @@ p {
   }
 
   .metric-grid,
+  .dashboard-grid,
+  .health-strip-grid,
   .probe-grid {
     grid-template-columns: 1fr;
   }

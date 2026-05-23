@@ -126,6 +126,13 @@ export interface SimulatedActionResult {
   message: string;
 }
 
+export interface DashboardTrendPoint {
+  label: string;
+  openReports: number;
+  pendingReviews: number;
+  riskHigh: number;
+}
+
 export interface DashboardSnapshot {
   contentPending: number;
   contentTotal: number;
@@ -134,6 +141,7 @@ export interface DashboardSnapshot {
   lastUpdatedAt: string;
   openReports: number;
   reviewSlaHours: number;
+  reviewTrend: DashboardTrendPoint[];
   riskHighCount: number;
   userTotal: number;
 }

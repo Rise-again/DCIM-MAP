@@ -16,6 +16,14 @@ export const mockDashboard: DashboardSnapshot = {
   lastUpdatedAt: "2026-05-21T09:30:00.000Z",
   openReports: 7,
   reviewSlaHours: 2,
+  reviewTrend: [
+    { label: "05/16", openReports: 3, pendingReviews: 12, riskHigh: 1 },
+    { label: "05/17", openReports: 4, pendingReviews: 15, riskHigh: 2 },
+    { label: "05/18", openReports: 5, pendingReviews: 14, riskHigh: 2 },
+    { label: "05/19", openReports: 6, pendingReviews: 19, riskHigh: 3 },
+    { label: "05/20", openReports: 5, pendingReviews: 16, riskHigh: 2 },
+    { label: "05/21", openReports: 7, pendingReviews: 18, riskHigh: 3 }
+  ],
   riskHighCount: 3,
   userTotal: 842
 };

@@ -25,6 +25,8 @@ export function statusLabel(status: string) {
     pending: "待审核",
     rejected: "已拒绝",
     resolved: "已解决",
+    simulated: "模拟",
+    success: "成功",
     suspended: "已暂停",
     up: "正常"
   };

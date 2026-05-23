@@ -55,7 +55,9 @@ function renderPage({
     default:
       return (
         <DashboardPage
+          auditLogs={data.auditLogs}
           dashboard={data.dashboard}
+          health={data.health}
           onSimulate={onSimulate}
           reports={data.reports}
         />
