@@ -7,6 +7,17 @@ const bffBaseUrl = (
 ).replace(/\/$/, "");
 const bffApiPrefix = normalizePrefix(import.meta.env.VITE_BFF_API_PREFIX ?? "/api");
 
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string
+  ) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
 function normalizePrefix(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) {
@@ -31,11 +42,19 @@ export async function requestApi<T>(
   const payload = (await response.json().catch(() => null)) as ApiResponse<T> | null;
 
   if (!response.ok) {
-    throw new Error(payload?.message || `BFF request failed: ${response.status}`);
+    throw new ApiRequestError(
+      payload?.message || `BFF request failed: ${response.status}`,
+      response.status,
+      payload?.code
+    );
   }
 
   if (!payload || payload.code !== "OK") {
-    throw new Error(payload?.message || "BFF returned an error.");
+    throw new ApiRequestError(
+      payload?.message || "BFF returned an error.",
+      response.status,
+      payload?.code
+    );
   }
 
   return payload.data;
@@ -43,4 +62,8 @@ export async function requestApi<T>(
 
 export async function requestData<T>(path: string): Promise<T> {
   return requestApi<T>(path);
+}
+
+export function isUnauthorizedError(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.status === 401;
 }

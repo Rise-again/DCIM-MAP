@@ -20,13 +20,12 @@ export function LoginView({
 }) {
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
+  const isRealMode = activeApiMode === "real";
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     onSubmit({ password, username });
   }
-
-  const isRealMode = activeApiMode === "real";
 
   return (
     <main className="console-shell">
@@ -44,8 +43,8 @@ export function LoginView({
           </h1>
 
           <p>
-            第二轮开始接入 BFF 登录壳：浏览器只提交管理员凭证，密码和会话密钥只保留在
-            BFF 服务端。当前仍是面试演示后台，不接真实危险写操作。
+            第二轮已接入 BFF 登录壳：浏览器只提交管理员凭据，密码和会话密钥只保留在
+            BFF 服务端。当前仍是面试演示后台，不连接真实危险写操作。
           </p>
 
           <div className="hero-actions" aria-label="当前运行信息">
@@ -63,6 +62,12 @@ export function LoginView({
             <strong>管理员登录</strong>
           </div>
           <p className="panel-copy">{DEMO_NOTICE}</p>
+
+          {isCheckingSession ? (
+            <div className="state-banner" role="status">
+              正在检查已有登录会话。
+            </div>
+          ) : null}
 
           <form className="login-form" onSubmit={handleSubmit}>
             <label>
@@ -123,6 +128,7 @@ export function AppShell({
   activePage,
   adminName,
   children,
+  dataNotice,
   dataSource,
   isLoadingData,
   notice,
@@ -132,6 +138,7 @@ export function AppShell({
   activePage: PageKey;
   adminName: string;
   children: ReactNode;
+  dataNotice: string;
   dataSource: DataSource;
   isLoadingData: boolean;
   notice: string;
@@ -201,6 +208,17 @@ export function AppShell({
             </button>
           </div>
         </header>
+
+        {dataNotice ? (
+          <div
+            className={
+              dataSource === "real-client-fallback" ? "state-banner warning" : "state-banner"
+            }
+            role="status"
+          >
+            {dataNotice}
+          </div>
+        ) : null}
 
         {notice ? (
           <div className="action-toast" role="status">

@@ -115,6 +115,17 @@ export interface AuditLog {
   time: string;
 }
 
+export interface SimulatedActionRequest {
+  action: string;
+  note: string;
+  target: string;
+}
+
+export interface SimulatedActionResult {
+  auditLog: AuditLog;
+  message: string;
+}
+
 export interface DashboardSnapshot {
   contentPending: number;
   contentTotal: number;

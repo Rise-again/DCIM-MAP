@@ -1,4 +1,3 @@
-import type { SimulateAction } from "../app/types";
 import { ActionButton } from "../components/ActionButton";
 import { Card } from "../components/Card";
 import { formatTime, statusLabel } from "../components/formatting";
@@ -7,9 +6,13 @@ import type { AdminDataSet } from "../services/api";
 export function HealthPage({
   auditLogs,
   health,
-  onSimulate
+  healthNotice,
+  isRefreshing,
+  onRefresh
 }: Pick<AdminDataSet, "auditLogs" | "health"> & {
-  onSimulate: SimulateAction;
+  healthNotice: string;
+  isRefreshing: boolean;
+  onRefresh: () => void;
 }) {
   return (
     <div className="page-stack">
@@ -21,15 +24,36 @@ export function HealthPage({
           </div>
           <div className="panel-actions">
             <em>{statusLabel(health.status)}</em>
-            <ActionButton
-              onClick={() =>
-                onSimulate("已模拟刷新健康状态；真实健康检查仍由 BFF 的只读接口负责")
-              }
-            >
-              模拟刷新
+            <ActionButton onClick={onRefresh}>
+              {isRefreshing ? "刷新中" : "手动刷新"}
             </ActionButton>
           </div>
         </div>
+
+        {healthNotice ? (
+          <div
+            className={health.status === "degraded" ? "state-banner warning" : "state-banner"}
+            role="status"
+          >
+            {healthNotice}
+          </div>
+        ) : null}
+
+        <div className="health-meta" aria-label="健康检查摘要">
+          <div>
+            <span>最近检查</span>
+            <strong>{formatTime(health.checkedAt)}</strong>
+          </div>
+          <div>
+            <span>运行模式</span>
+            <strong>{health.environment}</strong>
+          </div>
+          <div>
+            <span>服务</span>
+            <strong>{health.service}</strong>
+          </div>
+        </div>
+
         <div className="probe-grid">
           {health.probes.map((probe) => (
             <article className="probe-card" key={probe.name}>

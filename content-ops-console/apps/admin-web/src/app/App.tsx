@@ -10,17 +10,30 @@ import { UsersPage } from "../pages/UsersPage";
 import {
   fallbackAdminData,
   loadAdminData,
+  loadHealthStatus,
   type AdminDataSet,
   type DataSource
 } from "../services/api";
+import { isUnauthorizedError } from "../services/apiClient";
 import { loadCurrentSession, loginAdmin, logoutAdmin } from "../services/authClient";
+import { recordSimulatedAction } from "../services/simulatedActionClient";
 import type { PageKey, SimulateAction } from "./types";
 
-function renderPage(
-  activePage: PageKey,
-  data: AdminDataSet,
-  onSimulate: SimulateAction
-) {
+function renderPage({
+  activePage,
+  data,
+  healthNotice,
+  isRefreshingHealth,
+  onRefreshHealth,
+  onSimulate
+}: {
+  activePage: PageKey;
+  data: AdminDataSet;
+  healthNotice: string;
+  isRefreshingHealth: boolean;
+  onRefreshHealth: () => void;
+  onSimulate: SimulateAction;
+}) {
   switch (activePage) {
     case "content":
       return <ContentPage contents={data.contents} onSimulate={onSimulate} />;
@@ -33,7 +46,9 @@ function renderPage(
         <HealthPage
           auditLogs={data.auditLogs}
           health={data.health}
-          onSimulate={onSimulate}
+          healthNotice={healthNotice}
+          isRefreshing={isRefreshingHealth}
+          onRefresh={onRefreshHealth}
         />
       );
     case "dashboard":
@@ -57,10 +72,80 @@ export function App() {
   const [adminData, setAdminData] = useState<AdminDataSet>(fallbackAdminData);
   const [dataSource, setDataSource] = useState<DataSource>("mock-client");
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [isRefreshingHealth, setIsRefreshingHealth] = useState(false);
   const [actionNotice, setActionNotice] = useState("");
+  const [dataNotice, setDataNotice] = useState("");
+  const [healthNotice, setHealthNotice] = useState("");
 
-  function handleSimulateAction(message: string) {
-    setActionNotice(`${message} 这是演示级轻操作，不会写入真实后端。`);
+  async function handleSimulateAction(message: string) {
+    setActionNotice("正在记录模拟操作审计。");
+
+    try {
+      const result = await recordSimulatedAction({
+        action: `ui.${activePage}.simulated`,
+        note: message,
+        target: activePage
+      });
+
+      setAdminData((current) => ({
+        ...current,
+        auditLogs: [result.auditLog, ...current.auditLogs].slice(0, 12)
+      }));
+      setActionNotice(`${message} 已生成模拟审计记录，不会写入真实后端。`);
+    } catch (error) {
+      if (isUnauthorizedError(error)) {
+        setAuthSession(null);
+        setAdminData(fallbackAdminData);
+        setDataSource("mock-client");
+        setLoginError("登录已过期，请重新登录。");
+        setActionNotice("");
+        setDataNotice("");
+        setHealthNotice("");
+        return;
+      }
+
+      setActionNotice("模拟操作记录失败，请确认 BFF 服务可用；真实后端未被修改。");
+    }
+  }
+
+  async function handleRefreshHealth() {
+    setIsRefreshingHealth(true);
+    setHealthNotice("正在刷新 BFF 与后端健康状态。");
+
+    try {
+      const result = await loadHealthStatus();
+      setAdminData((current) => ({
+        ...current,
+        dashboard: {
+          ...current.dashboard,
+          healthStatus: result.health.status,
+          lastUpdatedAt: result.health.checkedAt
+        },
+        health: result.health
+      }));
+      setDataSource(result.source);
+      setHealthNotice(
+        result.warning ??
+          (result.health.status === "degraded"
+            ? "健康检查返回降级状态，请稍后复核。"
+            : "健康检查已刷新。")
+      );
+    } catch (error) {
+      if (isUnauthorizedError(error)) {
+        setAuthSession(null);
+        setAdminData(fallbackAdminData);
+        setDataSource("mock-client");
+        setLoginError("登录已过期，请重新登录。");
+        setActionNotice("");
+        setDataNotice("");
+        setHealthNotice("");
+        return;
+      }
+
+      setHealthNotice("健康检查刷新失败，页面已保留最近一次可见状态。");
+    } finally {
+      setIsRefreshingHealth(false);
+    }
   }
 
   useEffect(() => {
@@ -90,8 +175,10 @@ export function App() {
     try {
       const session = await loginAdmin(credentials);
       setAuthSession(session);
+      setDataNotice("");
+      setHealthNotice("");
     } catch (error) {
-      setLoginError(error instanceof Error ? error.message : "登录失败，请检查配置。");
+      setLoginError(error instanceof Error ? error.message : "登录失败，请检查 BFF 配置。");
     } finally {
       setIsLoggingIn(false);
     }
@@ -104,6 +191,8 @@ export function App() {
     setDataSource("mock-client");
     setActivePage("dashboard");
     setActionNotice("");
+    setDataNotice("");
+    setHealthNotice("");
   }
 
   useEffect(() => {
@@ -113,6 +202,7 @@ export function App() {
 
     let isMounted = true;
     setIsLoadingData(true);
+    setDataNotice("正在从 BFF 读取后台数据，请稍候。");
 
     loadAdminData()
       .then((result) => {
@@ -121,6 +211,27 @@ export function App() {
         }
         setAdminData(result.data);
         setDataSource(result.source);
+        setDataNotice(result.warning ?? "");
+      })
+      .catch((error) => {
+        if (!isMounted) {
+          return;
+        }
+
+        if (isUnauthorizedError(error)) {
+          setAuthSession(null);
+          setAdminData(fallbackAdminData);
+          setDataSource("mock-client");
+          setLoginError("登录已过期，请重新登录。");
+          setDataNotice("");
+          setActionNotice("");
+          setHealthNotice("");
+          return;
+        }
+
+        setAdminData(fallbackAdminData);
+        setDataSource("real-client-fallback");
+        setDataNotice("数据加载失败，已保留脱敏演示数据，页面不会崩溃。");
       })
       .finally(() => {
         if (isMounted) {
@@ -148,13 +259,21 @@ export function App() {
     <AppShell
       activePage={activePage}
       adminName={authSession.admin.displayName}
+      dataNotice={dataNotice}
       dataSource={dataSource}
       isLoadingData={isLoadingData}
       notice={actionNotice}
       onChangePage={setActivePage}
       onLogout={handleLogout}
     >
-      {renderPage(activePage, adminData, handleSimulateAction)}
+      {renderPage({
+        activePage,
+        data: adminData,
+        healthNotice,
+        isRefreshingHealth,
+        onRefreshHealth: () => void handleRefreshHealth(),
+        onSimulate: handleSimulateAction
+      })}
     </AppShell>
   );
 }
