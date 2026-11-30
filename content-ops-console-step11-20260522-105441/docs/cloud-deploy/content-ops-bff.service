@@ -1,0 +1,16 @@
+[Unit]
+Description=ContentOps Console BFF
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/content-ops-console/services/bff
+EnvironmentFile=/opt/content-ops-console/services/bff/.env
+ExecStart=/usr/bin/node dist/server.js
+Restart=always
+RestartSec=5
+User=www-data
+Group=www-data
+
+[Install]
+WantedBy=multi-user.target

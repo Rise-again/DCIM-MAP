@@ -1,6 +1,6 @@
 # Deployment
 
-This document is the Step 11 deployment guide for ContentOps Console. It avoids
+This document is the Step 16 deployment guide for ContentOps Console. It avoids
 real product details, real server addresses, and secret values.
 
 ## Target Shape
@@ -9,6 +9,7 @@ real product details, real server addresses, and secret values.
 - BFF: Node.js service listens on `127.0.0.1:3002`.
 - Public API path: Nginx exposes BFF through `/ops-api/`.
 - Real backend: configured only in BFF environment variables.
+- Login: demo admin credentials are configured only in BFF `.env`.
 - Secrets: never stored in browser code, screenshots, public notes, or Git.
 
 ## Build
@@ -43,11 +44,18 @@ BFF_MODE=real
 REAL_BACKEND_BASE_URL=
 HEALTH_PROXY_TIMEOUT_MS=3000
 ADMIN_API_SECRET=
+ADMIN_USERNAME=
+ADMIN_PASSWORD=
 BFF_SESSION_SECRET=
+BFF_SESSION_HOURS=8
+BFF_COOKIE_SECURE=false
 ```
 
 For local demo fallback, keep `BFF_MODE=mock`. For server integration, set
 `BFF_MODE=real` and fill `REAL_BACKEND_BASE_URL` on the server only.
+Set `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `BFF_SESSION_SECRET` on the server
+only. Do not paste these values into screenshots, repository files, or HR
+material.
 
 ## Nginx Reverse Proxy
 
@@ -72,6 +80,12 @@ location /ops-api/ {
 
 The trailing slash in `proxy_pass http://127.0.0.1:3002/api/;` is intentional:
 `/ops-api/health` is forwarded to the BFF route `/api/health`.
+
+If the existing public Nginx runs inside Docker, keep the same two public paths
+but route `/ops-api/` to the host BFF address, for example
+`http://host.docker.internal:3002/api/`, and mount
+`/opt/content-ops-console/admin-web` into the Nginx container. Keep this change
+inside the existing server block so the current backend remains untouched.
 
 ## Start BFF
 
@@ -103,7 +117,9 @@ docs/cloud-deploy/SERVER_COMMANDS.md
 
 - Public `/ops-console/` opens in a mobile browser.
 - Public `/ops-api/health` returns JSON.
+- Login succeeds with the server-configured demo admin account.
 - Health page displays BFF, backend, database, and media storage status.
+- Dashboard, Content, Reports, Users, and Health pages switch without crashes.
 - Mock and demo labels remain visible for non-real management actions.
 - No real product name, real server IP, phone number, or secret value appears in
   the public bundle or documentation.
